@@ -1,6 +1,6 @@
 /* mobil.css – Handy-Fassung im Querformat.
    Zwei Teile: body.mobile ist die Monitorseite (mobil.html), html.embed die
-   Steuerung, wenn sie als Rahmen darin steckt (index.html?embed=1).
+   Steuerung, wenn sie als Rahmen darin steckt (Simulationssteuerung.html?embed=1).
    Am Rechner greift keine dieser Regeln. */
 
 /* =================== Monitorseite (mobil.html) =================== */
@@ -64,6 +64,8 @@ body.mobile .sk.ctl.on { background: linear-gradient(#444d58, #2e353e); border-c
 /* Malleiste im Standbild: fingertauglich */
 body.mobile #drawbar { bottom: 6px; padding: 4px 8px; gap: 5px; }
 body.mobile #drawbar .dlab { display: none; }
+/* Am Handy vergroessert man mit zwei Fingern – die Tasten sparen wir uns. */
+body.mobile #drawbar .dzoom { display: none; }
 body.mobile .dk { padding: 6px 10px; font-size: 12px; }
 body.mobile .sw { width: 26px; height: 26px; }
 
@@ -96,7 +98,8 @@ body.mobile .bgaBtns button { padding: 9px 16px; }
 
 /* 12-Kanal-EKG: Leiste kompakt, notfalls seitlich wischen */
 body.mobile .ekgSheet { gap: 4px; }
-body.mobile .ekgBar { gap: 5px; overflow-x: auto; scrollbar-width: none; }
+body.mobile .ekgBar { gap: 5px; overflow-x: auto; scrollbar-width: none; flex-wrap: nowrap; }
+body.mobile .ekgGrp { flex: 0 0 auto; }
 body.mobile .ekgBar::-webkit-scrollbar { display: none; }
 body.mobile .ekgBar .ekgTtl { display: none; }
 body.mobile .ekgBar button { padding: 6px 10px; font-size: 11.5px; white-space: nowrap; flex: 0 0 auto; }
@@ -127,7 +130,7 @@ body.mobile .ekgBar button { padding: 6px 10px; font-size: 11.5px; white-space: 
   padding: 6px 12px; font-size: 12.5px; font-family: inherit; cursor: pointer;
 }
 #drawerBody { flex: 1; min-height: 0; display: flex; }
-#ctlFrame { flex: 1; width: 100%; height: 100%; border: 0; background: #0f1216; display: block; }
+#ctlFrame { flex: 1; width: 100%; height: 100%; border: 0; background: #F3F4F6; display: block; }
 
 /* Griff am rechten Rand: nur solange ein Geraet, das EKG oder die BGA offen ist */
 #ctlHandle {
@@ -188,50 +191,67 @@ body.mobile:has(#ekgOverlay[style*="flex"]) #ctlHandle { display: block; }
 }
 
 /* =================== Steuerung als Rahmen (html.embed) =================== */
+/* Die Steuerung ist hell (steuerung.css). Am Handy steht alles in einer
+   Spalte untereinander; Reiter und Klappbereiche bleiben, beide Listen
+   (Szenarien, nur Rhythmus) sind offen. */
 
 html.embed body { font-size: 13px; }
-html.embed #control { background: #0f1216; }
 
-/* Kopf: nur die Uebergangszeit. Monitorfenster, Geraete, EKG und Standbild
+/* Kopf: nur das Suchfeld. Monitorfenster, Geraete, EKG und Standbild
    gibt es am Monitor als Funktionstaste. */
-html.embed #chead { padding: 6px 10px; gap: 6px; }
-html.embed #chead h1, html.embed #btnOpen, html.embed #btnFreeze,
-html.embed #btnDefi, html.embed #btnPacer, html.embed #btnEkg,
-html.embed #link, html.embed #build, html.embed #chead .spacer { display: none; }
+html.embed body.ctlpage #chead { padding: 6px 10px; gap: 6px; }
+html.embed body.ctlpage #chead .brand, html.embed body.ctlpage #btnOpen, html.embed body.ctlpage #btnFreeze, html.embed body.ctlpage #btnClear,
+html.embed body.ctlpage #btnDefi, html.embed body.ctlpage #btnPacer, html.embed body.ctlpage #btnEkg,
+html.embed body.ctlpage #chead .hsep, html.embed body.ctlpage #link, html.embed body.ctlpage #chead .spacer,
+html.embed body.ctlpage #srchKey { display: none; }
+html.embed #srch { max-width: none; min-width: 0; }
+html.embed #srchList { min-width: 0; max-height: 60vh; }
 html.embed #transRow .b { padding: 6px 9px; font-size: 12px; }
 
 /* Eine Spalte, ein Scrollbereich */
-html.embed #cbody { display: block; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
-html.embed #cleft, html.embed #cright {
-  overflow: visible; padding: 10px 12px 18px; border: 0; background: none;
+html.embed body.ctlpage #cbody {
+  display: block; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+  padding: 0 10px;
 }
-html.embed #cright { border-top: 1px solid var(--line); padding-bottom: 60px; }
+html.embed body.ctlpage #cleft, html.embed body.ctlpage #cmid, html.embed body.ctlpage #cright {
+  overflow: visible; padding: 10px 0 4px; gap: 10px;
+}
+html.embed body.ctlpage #cright { padding-bottom: 60px; }
+html.embed #cmain { display: block; overflow: visible; padding: 0; }
+html.embed body.ctlpage .only-embed { display: block; }
+html.embed #fallTabs, html.embed .monhead .right { display: none; }
+html.embed .pane[hidden] { display: block; }
+html.embed #paneRh { margin-top: 14px; }
+html.embed body.ctlpage #sliders, html.embed body.ctlpage #ekgSliders,
+html.embed body.ctlpage #labSliders { grid-template-columns: minmax(0, 1fr); }
 
 /* Sprungleiste (mobil-steuerung.js) */
 #jump {
-  position: sticky; top: 0; z-index: 5;
+  position: sticky; top: 0; z-index: 5; margin: 0 -10px;
   display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none;
-  padding: 7px 10px; background: rgba(15, 18, 22, .97); border-bottom: 1px solid var(--line);
+  padding: 7px 10px; background: rgba(243, 244, 246, .97); border-bottom: 1px solid #E2E5EA;
 }
 #jump::-webkit-scrollbar { display: none; }
 #jump button {
   flex: 0 0 auto; padding: 6px 11px; border-radius: 14px; font: inherit; font-size: 12px;
-  background: #1b2029; color: var(--txt); border: 1px solid #262c36; cursor: pointer;
+  background: #FFFFFF; color: #14181F; border: 1px solid #D9DDE3; cursor: pointer;
   touch-action: manipulation;
 }
-#jump button.on { background: #2d6cdf; border-color: #4b86ef; color: #fff; }
+#jump button.on { background: #1D4ED8; border-color: #1D4ED8; color: #fff; }
 
 /* Vorschaukurve entfaellt – der Monitor liegt ja daneben */
 html.embed #preview { display: none; }
-html.embed #live { margin-top: 0; }
-html.embed #live .n { font-size: 18px; }
+html.embed .monbody { flex-direction: column; }
+html.embed body.ctlpage #live { padding-left: 0; border-left: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); flex: none; }
+html.embed body.ctlpage #live .art { grid-column: span 3; }
+html.embed body.ctlpage #live .n { font-size: 18px; }
 
 /* Ueberlagerungen erscheinen nur am Monitor */
 html.embed #devOverlay, html.embed #bgaOverlay, html.embed #ekgOverlay { display: none !important; }
 
 /* Fingertauglich; Eingabefelder ab 16 px, sonst zoomt das iPhone hinein */
 html.embed button.b { padding: 8px 10px; touch-action: manipulation; }
-html.embed input.b, html.embed select.b { font-size: 16px !important; }
+html.embed input.b, html.embed select.b, html.embed #srchIn { font-size: 16px !important; }
 html.embed .slider button { width: 40px; height: 34px; }
 html.embed .slider input[type=range] { height: 34px; }
 html.embed #log { max-height: none; }

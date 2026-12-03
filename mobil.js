@@ -1,11 +1,11 @@
 /* mobil.js – Handy-Fassung (mobil.html): Monitor im Querformat, die Steuerung
    klappt von rechts herein. Die Steuerung ist dieselbe Seite wie am Rechner
-   (index.html), nur als Rahmen geladen; sie liefert den Zustand per
+   (Simulationssteuerung.html), nur als Rahmen geladen; sie liefert den Zustand per
    postMessage an diese Seite (siehe EMBED in control.js). */
 (function () {
   'use strict';
 
-  var VER = '202611242213';
+  var VER = '202612010055';
   var drawer = document.getElementById('drawer');
   var scrim = document.getElementById('scrim');
   var skCtl = document.getElementById('skCtl');
@@ -18,7 +18,7 @@
   frame = document.createElement('iframe');
   frame.id = 'ctlFrame';
   frame.title = 'Steuerung';
-  frame.src = 'index.html?embed=1&v=' + VER;
+  frame.src = 'Simulationssteuerung.html?embed=1&v=' + VER;
   document.getElementById('drawerBody').appendChild(frame);
 
   function isOpen() { return drawer.classList.contains('open'); }

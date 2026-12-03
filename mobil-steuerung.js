@@ -1,5 +1,5 @@
 /* mobil-steuerung.js – nur in der Handy-Fassung, wenn die Steuerung als
-   Rahmen in mobil.html steckt (index.html?embed=1): Sprungleiste zu den
+   Rahmen in mobil.html steckt (Simulationssteuerung.html?embed=1): Sprungleiste zu den
    Abschnitten, weil am Handy alles in einer Spalte untereinander steht. */
 (function () {
   'use strict';
@@ -11,8 +11,8 @@
   var SHORT = [
     [/^Szenarien/, 'Szenarien'], [/^Artefakte/, 'Artefakte'], [/^EKG-Form/, 'EKG-Form'],
     [/^Medikamente/, 'Medikamente'], [/^Defibrillation/, 'Defi'],
-    [/^Nur der Herzrhythmus/, 'Rhythmus'], [/^Anzeige/, 'Anzeige'],
-    [/^Vorschau/, 'Istwerte'], [/^Parameter/, 'Parameter'], [/^Labor/, 'Labor'],
+    [/^Nur der Herzrhythmus/, 'Rhythmus'], [/^Anzeige/, 'Anzeige'], [/^Fall/, 'Fall'],
+    [/^Vorschau/, 'Istwerte'], [/^Vitalwerte/, 'Werte'], [/^Parameter/, 'Parameter'], [/^Labor/, 'Labor'],
     [/^Patient/, 'Patient'], [/^Protokoll/, 'Protokoll']
   ];
 

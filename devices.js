@@ -1,12 +1,11 @@
 /* devices.js – Gerätefronten, die über den Monitor gelegt werden:
-   Defibrillator corpuls1 und externer Zweikammer-Schrittmacher Oscor
-   PACE 203H.
+   Defibrillator und externer Zweikammer-Schrittmacher.
 
    Die Fronten sind die Herstellerabbildungen selbst: freigestellt, und an
    den Stellen, an denen Werte stehen, leergeräumt. Darüber liegen – auf den
    Bildpunkt genau positioniert – die Felder, die der Simulator füllt: die
    Ziffern des Schrittmachers als Siebensegmentanzeige, die Kurven des
-   corpuls1 auf eigenen Leinwänden, dazu unsichtbare Schaltflächen über den
+   Defibrillator auf eigenen Leinwänden, dazu unsichtbare Schaltflächen über den
    echten Tasten, Rädern und Menüzeilen.
 
    Dadurch skaliert alles mit: Jede Position steht in Bildpunkten des
@@ -26,17 +25,17 @@
   function dec(v, n) { return v.toFixed(n === undefined ? 1 : n).replace('.', ','); }
   function two(n) { return (n < 10 ? '0' : '') + n; }
 
-  var VER = '202611242213';
+  var VER = '202612010055';
   var host = null, openDev = null, raf = null, built = false;
 
   /* Grundmaße der beiden Abbildungen */
   var IMG = {
-    corpuls: { src: 'geraet-corpuls1.png', w: 1150, h: 803 },
-    pacer:   { src: 'geraet-pace203h.png', w: 675,  h: 1495 }
+    defi:  { src: 'geraet-defibrillator.png', w: 1150, h: 803 },
+    pacer: { src: 'geraet-schrittmacher.png', w: 675,  h: 1495 }
   };
 
-  /* ---------- Einstellbereiche des PACE 203H ----------
-     Der PACE 203H stellt die Stimulation in Volt ein, nicht in Milliampere. */
+  /* ---------- Einstellbereiche des Schrittmachers ----------
+     Der Schrittmacher stellt die Stimulation in Volt ein, nicht in Milliampere. */
   var KNOBS = {
     rate:  { min: 30,  max: 180, step: 5,   unit: 'ppm', lcd: 'RATE',    dec: 0 },
     av:    { min: 20,  max: 300, step: 10,  unit: 'ms',  lcd: 'A-V DLY', dec: 0 },
@@ -107,7 +106,7 @@
 
   /* ---------- Feldlagen in Bildpunkten des Originals ---------- */
 
-  var C = {   /* corpuls1 */
+  var C = {   /* Defibrillator */
     clock:   [410, 188, 476, 212],
     elapsed: [500, 188, 592, 212],
     hr:      [246, 232, 312, 292],
@@ -126,7 +125,7 @@
     shock:   [840, 495, 940, 595]
   };
 
-  var P = {   /* PACE 203H */
+  var P = {   /* Schrittmacher */
     mode:  [163, 253, 256, 292],
     rate:  [170, 319, 258, 371],
     sensA: [170, 403, 258, 455],
@@ -161,40 +160,40 @@
     if (built) return;
     var wrap = el('devOverlay');
     if (!wrap) return;
-    wrap.innerHTML = '<div class="devSheet">' + corpulsHtml() + pacerHtml() +
+    wrap.innerHTML = '<div class="devSheet">' + defiHtml() + pacerHtml() +
       '<div class="devNote" id="devNote"></div>' +
       '<div class="devBtns"><button id="devClose">Schließen</button></div></div>';
     built = true;
-    wireCorpuls();
+    wireDefi();
     wirePacer();
     el('devClose').onclick = function () { hide(true); };
     wrap.addEventListener('click', function (e) { if (e.target === wrap) hide(true); });
   }
 
-  function corpulsHtml() {
-    var h = '<div class="dev devimg" id="devCorpuls">' +
-      '<img class="base" src="' + IMG.corpuls.src + '?v=' + VER + '" alt="corpuls1">' +
-      '<div class="ov t mono" id="cp-clock" style="' + box('corpuls', C.clock) + '"></div>' +
-      '<div class="ov t mono" id="cp-elapsed" style="' + box('corpuls', C.elapsed) + '"></div>' +
-      '<div class="ov num hr" id="cp-hr" style="' + box('corpuls', C.hr) + '"></div>' +
-      '<div class="ov num bl" id="cp-spo2" style="' + box('corpuls', C.spo2) + '"></div>' +
-      '<div class="ov num bl" id="cp-pr" style="' + box('corpuls', C.pr) + '"></div>' +
-      '<canvas class="ov" id="c-ecg" style="' + box('corpuls', C.ecg) + '"></canvas>' +
-      '<div class="ov softbar" id="cp-soft" style="' + box('corpuls', C.softbar) + '"></div>';
+  function defiHtml() {
+    var h = '<div class="dev devimg" id="devDefi">' +
+      '<img class="base" src="' + IMG.defi.src + '?v=' + VER + '" alt="Defibrillator">' +
+      '<div class="ov t mono" id="cp-clock" style="' + box('defi', C.clock) + '"></div>' +
+      '<div class="ov t mono" id="cp-elapsed" style="' + box('defi', C.elapsed) + '"></div>' +
+      '<div class="ov num hr" id="cp-hr" style="' + box('defi', C.hr) + '"></div>' +
+      '<div class="ov num bl" id="cp-spo2" style="' + box('defi', C.spo2) + '"></div>' +
+      '<div class="ov num bl" id="cp-pr" style="' + box('defi', C.pr) + '"></div>' +
+      '<canvas class="ov" id="c-ecg" style="' + box('defi', C.ecg) + '"></canvas>' +
+      '<div class="ov softbar" id="cp-soft" style="' + box('defi', C.softbar) + '"></div>';
     C.keys.forEach(function (k, i) {
-      h += '<button class="hot" data-soft="' + i + '" style="' + box('corpuls', k) + '"></button>';
+      h += '<button class="hot" data-soft="' + i + '" style="' + box('defi', k) + '"></button>';
     });
-    h += '<button class="hot" id="c-load" style="' + box('corpuls', C.defib) + '"></button>' +
-         '<button class="hot" id="c-analyse" style="' + box('corpuls', C.analyse) + '"></button>' +
-         '<button class="hot rnd" id="c-shock" style="' + box('corpuls', C.shock) + '"></button>' +
-         '<div class="ov chg" id="cp-chg" style="' + box('corpuls', C.chg) + '"></div>' +
+    h += '<button class="hot" id="c-load" style="' + box('defi', C.defib) + '"></button>' +
+         '<button class="hot" id="c-analyse" style="' + box('defi', C.analyse) + '"></button>' +
+         '<button class="hot rnd" id="c-shock" style="' + box('defi', C.shock) + '"></button>' +
+         '<div class="ov chg" id="cp-chg" style="' + box('defi', C.chg) + '"></div>' +
       '</div>';
     return h;
   }
 
   function pacerHtml() {
     var h = '<div class="dev devimg" id="devPacer">' +
-      '<img class="base" src="' + IMG.pacer.src + '?v=' + VER + '" alt="Oscor PACE 203H">' +
+      '<img class="base" src="' + IMG.pacer.src + '?v=' + VER + '" alt="Externer Schrittmacher">' +
       '<div class="ov mode" id="pc-mode" style="' + box('pacer', P.mode) + '"></div>' +
       '<div class="ov heart" id="pc-heart" style="' + box('pacer', P.heart) + '">' +
         '<svg viewBox="0 0 40 40"><path d="M20 10c4.6-4.1 13.4-.3 13.4 7.6C33.4 25 23.4 31 20 35' +
@@ -224,7 +223,7 @@
     return h;
   }
 
-  /* ---------- corpuls1 ---------- */
+  /* ---------- Defibrillator ---------- */
 
   function defiState() {
     var d = (host.engine.state && host.engine.state.defi) || {};
@@ -232,13 +231,13 @@
              charged: !!d.charged, charging: !!d.charging };
   }
 
-  function wireCorpuls() {
+  function wireDefi() {
     el('c-load').onclick = function () { host.command('charge'); };
     el('c-shock').onclick = function () { host.command('shock'); };
     el('c-analyse').onclick = function () {
       note('Die AED-Analyse ist nicht nachgebildet – im Unterricht wird manuell defibrilliert.');
     };
-    Array.prototype.forEach.call(document.querySelectorAll('#devCorpuls [data-soft]'), function (b) {
+    Array.prototype.forEach.call(document.querySelectorAll('#devDefi [data-soft]'), function (b) {
       b.onclick = function () { softPress(parseInt(b.getAttribute('data-soft'), 10)); };
     });
   }
@@ -302,7 +301,7 @@
     }
   }
 
-  /* ---------- PACE 203H ---------- */
+  /* ---------- Schrittmacher ---------- */
 
   var MODE_SPRITE = { ddd: 'lcd-ddd.png', vvi: 'lcd-vvi.png', aai: 'lcd-aai.png' };
 
@@ -430,7 +429,7 @@
     if (openDev === 'defi') refreshDefi(); else refreshPacer();
   }
 
-  /* ---------- Kurven im corpuls1 ---------- */
+  /* ---------- Kurven im Defibrillator ---------- */
 
   var lanes = null, cx = 0, lastEng = 0;
 
@@ -536,8 +535,8 @@
   function sizeDev() {
     var wrap = el('devOverlay');
     if (!wrap || !openDev) return;
-    var d = openDev === 'defi' ? el('devCorpuls') : el('devPacer');
-    var m = openDev === 'defi' ? IMG.corpuls : IMG.pacer;
+    var d = openDev === 'defi' ? el('devDefi') : el('devPacer');
+    var m = openDev === 'defi' ? IMG.defi : IMG.pacer;
     /* Platz fuer Hinweis und Tasten. Die Handy-Fassung legt beides neben
        das Geraet und gibt das ueber --dev-reserve-h/-w an (mobil.css). */
     var cs = global.getComputedStyle ? global.getComputedStyle(wrap) : null;
@@ -555,14 +554,14 @@
     var wrap = el('devOverlay');
     if (!wrap) return;
     openDev = which;
-    el('devCorpuls').style.display = which === 'defi' ? '' : 'none';
+    el('devDefi').style.display = which === 'defi' ? '' : 'none';
     el('devPacer').style.display = which === 'pacer' ? '' : 'none';
     wrap.style.display = 'flex';
     sizeDev();
     shown = {};
     noteT = 0; lastNote = '';
     if (which === 'defi') {
-      var img = document.querySelector('#devCorpuls .base');
+      var img = document.querySelector('#devDefi .base');
       if (img.complete) fitCanvas(); else img.onload = fitCanvas;
       setTimeout(fitCanvas, 60);
       lastEng = host.engine.t;

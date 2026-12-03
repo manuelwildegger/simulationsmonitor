@@ -319,7 +319,13 @@
          Elektrolyte: Green 349 links unten, Process Blue rechts oben. */
       { id: 'kalium', name: 'Kalium', dose: '20 mmol', iso: 'diag',
         col: ['#006338', '#008ccc'], onset: 45, eff: {}, special: 'kalium', dk: 0.5,
-        info: 'hebt das Serumkalium um 0,5 mmol/l · das EKG folgt dem Wert' }
+        info: 'hebt das Serumkalium um 0,5 mmol/l · das EKG folgt dem Wert' },
+      /* Calciumgluconat: Membranschutz bei Hyperkaliaemie. Es senkt das
+         Kalium nicht – QRS und P-Welle erholen sich, die T-Welle bleibt
+         (siehe giveMed in control.js). Der Druck steigt leicht. */
+      { id: 'calciumgluconat', name: 'Calciumgluconat', dose: '10 % 10 ml', iso: 'diag',
+        col: ['#006338', '#ab035c'], onset: 90, eff: { sys: 10, dia: 5 }, special: 'calcium', dca: 0.15,
+        info: 'sch\u00fctzt das Herz bei Hyperkali\u00e4mie \u00b7 senkt das Kalium nicht' }
     ]},
     { group: 'Hypnotika', note: 'Process yellow, einfarbig', items: [
       { id: 'propofol', name: 'Propofol', dose: '2 mg/kg', iso: 'plain',
@@ -440,12 +446,12 @@
     pq: 0,                         /* Verlaengerung der PQ-Zeit in ms */
     meds: [],                      /* gegebene Medikamente: { id, at } */
     artefakt: 'keine', transition: 0,
-    /* Externer Schrittmacher (Osypka PACE 203H). Die Betriebsart steckt im
+    /* Externer Schrittmacher. Die Betriebsart steckt im
        Rhythmus, hier stehen nur die Einstellungen des Geraets. */
-    /* Der PACE 203H stellt die Stimulation in Volt ein, die Wahrnehmung
+    /* Der Schrittmacher stellt die Stimulation in Volt ein, die Wahrnehmung
        in Millivolt. */
     pacer: { av: 180, outA: 5.0, outV: 8.0, sensA: 1.0, sensV: 2.0 },
-    /* Defibrillator (corpuls1) */
+    /* Defibrillator */
     defi: { mode: 'defib', energy: 200, charged: false, charging: false },
     sweep: 6, alarms: true,
     patient: { name: 'Mustermann, Max', alter: '64 J.', geschlecht: 'm', bett: 'ICU 03', id: '4711829' },
@@ -676,6 +682,7 @@
     var tr = patch.transition !== undefined ? patch.transition : this.state.transition;
     var rhythmChanged = patch.rhythm !== undefined && patch.rhythm !== this.state.rhythm;
     var rk = (ramp && ramp.keys) || [];
+    var ppvVorher = this.target.ppv;
     /* Beginnen die Thoraxkompressionen neu, baut sich der Druck erst auf. */
     if (patch.artefakt === 'cpr' && this.state.artefakt !== 'cpr') {
       this._cprT0 = this.t;
@@ -698,12 +705,13 @@
         self.state[k] = patch[k];
       }
     });
-    /* Aendert sich der Druck, passen die zuletzt gemessenen Pulsdruecke nicht
-       mehr zu den neuen. Das Messfenster wird verworfen, sonst zeigt der
-       Monitor nach jedem Szenariowechsel kurz eine hohe PPV an. */
-    if ((patch.sys !== undefined && patch.sys !== this.state.sys) ||
-        (patch.dia !== undefined && patch.dia !== this.state.dia) ||
-        (patch.ppv !== undefined && patch.ppv !== this.state.ppv)) {
+    /* Wird eine andere PPV eingestellt, passen die zuletzt gemessenen
+       Schlaege nicht mehr dazu – das Messfenster wird verworfen. Verglichen
+       wird mit dem bisherigen Zielwert: die Steuerung schickt bei jeder
+       Kleinigkeit den ganzen Zustand, waehrend die PPV noch anflutet.
+       Aendert sich nur der Druck, ist kein Neubeginn noetig, s. _measurePP. */
+    if (patch.ppv !== undefined &&
+        patch.ppv !== (ppvVorher === undefined ? this.state.ppv : ppvVorher)) {
       this._ppWin = [];
       this._ppSkip = 2;     /* die beiden Schlaege im Uebergang nicht werten */
     }
@@ -836,7 +844,8 @@
       var ract = t - this._lastVentT;
       if (ract > 0 && ract < 4) fill = clamp(0.35 + 0.72 * (ract / (60 / hr)), 0.35, 1);
     }
-    var strength = (o.strength === undefined ? 1 : o.strength) * fill * this._respSV(t);
+    var v0 = artShape(60 / hr, 60 / hr, clamp(this.state.vaso || 0, 0, 100) / 100);
+    var strength = (o.strength === undefined ? 1 : o.strength) * fill * this._respSV(t, v0);
     var tw = TWAVE[this.state.tw] || TWAVE.normal;
     /* Ein Block zeigt sich nur an uebergeleiteten Schlaegen. */
     var blk = (!o.wide && !o.pace && this.state.block && this.state.block !== 'none' &&
@@ -1582,10 +1591,16 @@
     return a * Math.sin(this._respPhase(t) - 1.1);
   };
 
-  Engine.prototype._respSV = function (t) {
+  /* artAt bezieht die Kurve auf den Restwert v0 kurz vor dem naechsten
+     Schlag. Geschwankt wird deshalb nur der Teil oberhalb von v0 – sonst
+     zeigt der Monitor bei hoher Frequenz, wo v0 groesser wird, eine hoehere
+     PPV als eingestellt (Hypovolaemie: 26 statt 21 %). */
+  Engine.prototype._respSV = function (t, v0) {
     var a = clamp(this.state.ppv || 0, 0, 40) / 200;
     if (a <= 0) return 1;
-    return (1 + a * Math.sin(this._respPhase(t) - 1.1)) / (1 + a);
+    var p = (1 + a * Math.sin(this._respPhase(t) - 1.1)) / (1 + a);
+    v0 = clamp(v0 || 0, 0, 0.9);
+    return v0 + (1 - v0) * p;
   };
 
   Engine.prototype.artAt = function (t) {
@@ -1657,7 +1672,7 @@
   /* Alle Kanäle für einen Zeitpunkt; pflegt nebenbei die Messfenster. */
   Engine.prototype.sample = function (t) {
     var o = { ecg: this.ecgAt(t), art: this.artAt(t), pleth: this.plethAt(t), cvp: this.cvpAt(t) };
-    this._artWin.push([t, o.art]);
+    this._artWin.push([t, o.art, this.state.sys, this.state.dia]);
     this._cvpWin.push([t, o.cvp]);
     while (this._artWin.length && this._artWin[0][0] < t - 6) this._artWin.shift();
     while (this._cvpWin.length && this._cvpWin[0][0] < t - 6) this._cvpWin.shift();
@@ -1687,18 +1702,27 @@
       e._ppDone = true;
       var span = nx.t - e.t;
       if (span < 0.25 || span > 2.5) continue;
-      var mx = -1e9, mn = 1e9, ok = false;
+      var mx = -1e9, mn = 1e9, jx = -1, jn = -1;
       for (j = 0; j < w.length; j++) {
         var tt = w[j][0];
         if (tt < e.t || tt > nx.t) continue;
-        if (w[j][1] > mx) mx = w[j][1];
-        if (tt > e.t + 0.3 * span && w[j][1] < mn) { mn = w[j][1]; ok = true; }
+        if (w[j][1] > mx) { mx = w[j][1]; jx = j; }
+        if (tt > e.t + 0.3 * span && w[j][1] < mn) { mn = w[j][1]; jn = j; }
       }
-      if (!ok || mx <= -1e8) continue;
+      if (jx < 0 || jn < 0) continue;
+      /* Mitgemerkt wird der eingestellte Pulsdruck, der zu diesem Schlag
+         gehoert. Steigt der Druck – Adrenalin flutet an, ein Szenario laeuft
+         ueber seine Uebergangszeit –, waechst jeder Schlag ein Stueck. Das
+         ist ein Trend und keine Schwankung mit der Beatmung. Die PPV wird
+         deshalb aus dem Verhaeltnis gemessen / eingestellt gerechnet, sonst
+         zeigt der Monitor waehrend des Anstiegs 40 % und mehr an. Bei
+         gleichbleibendem Druck kuerzt sich der Bezug heraus. */
+      var nom = w[jx][2] - w[jn][3];
+      if (!(nom > 4)) continue;
       /* Der erste Schlag nach einem Druckwechsel liegt noch im Uebergang und
          wuerde die PPV fuer die naechsten 14 Sekunden verfaelschen. */
       if (this._ppSkip > 0) { this._ppSkip--; continue; }
-      this._ppWin.push([e.t, mx - mn]);
+      this._ppWin.push([e.t, mx - mn, nom]);
     }
     while (this._ppWin.length && this._ppWin[0][0] < this.t - 14) this._ppWin.shift();
   };
@@ -1725,8 +1749,8 @@
   /* ---------- Rhythmus- und Ektopiemeldung ---------- */
 
   /* Nachgebildet nach dem, was der Monitor oben rechts neben der EKG-Kurve
-     einblendet (Philips ST/AR-Algorithmus, Gebrauchsanweisung IntelliVue,
-     Abschnitt "Rhythmus-Statusmeldungen"). Der Algorithmus kennt die Diagnose
+     einblendet (Arrhythmie-Algorithmus gängiger Intensivmonitore, dort im
+     Abschnitt "Rhythmus-Statusmeldungen" der Gebrauchsanweisung). Der Algorithmus kennt die Diagnose
      nicht – er sieht nur Breite und Abstand der Komplexe und ob eine P-Welle
      davor liegt. Deshalb steht bei Vorhofflimmern "HF unregelmaess." und bei
      einer PEA "Sinus-Bradykardie". */
@@ -1872,15 +1896,16 @@
        schwankt das Schlagvolumen schon wegen der wechselnden Fuellungszeit. */
     out.ppv = null; out.ppvNote = null;
     if (this._perfusing() && this._ppWin.length >= 6) {
-      var pmn = 1e9, pmx = -1e9, psum = 0, k;
+      var pmn = 1e9, pmx = -1e9, psum = 0, qsum = 0, k;
       for (k = 0; k < this._ppWin.length; k++) {
-        var pv = this._ppWin[k][1];
+        var pv = this._ppWin[k][1] / this._ppWin[k][2];   /* s. _measurePP */
         if (pv < pmn) pmn = pv;
         if (pv > pmx) pmx = pv;
-        psum += pv;
+        qsum += pv;
+        psum += this._ppWin[k][1];
       }
-      var pmean = psum / this._ppWin.length;
-      if (pmean > 4) {
+      var pmean = qsum / this._ppWin.length;
+      if (psum / this._ppWin.length > 4) {
         /* Auswertbar nur bei regelmaessigem Rhythmus und im ueblichen
            Frequenzbereich – sonst schwankt das Schlagvolumen ohnehin. */
         if (irregularity(this._rrWin) >= 0.25 || !out.hr || out.hr < 40 || out.hr > 160

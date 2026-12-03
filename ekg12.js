@@ -32,10 +32,30 @@
 
   var host = null, root = null, cv = null, ctx = null;
   var data = null, meas = null, payload = null, overlay = false, S = 4;
+  /* Strichstaerke: waechst beim Vergroessern nur mit der Wurzel, damit die
+     Kurve im Ausschnitt fein bleibt und man Einzelheiten ablesen kann. */
+  var LW = 4;
   /* nameOn: eingestellter Rhythmus in der Kopfzeile. krit: Kriterien-Overlay.
      K = was EKGKRIT aus diesem Blatt gelesen hat, ref = der normale Schlag. */
   var nameOn = false, krit = false, K = null, ref = null, refCache = {};
+  /* mess: Normkurve und Messungen auf dem Blatt, aber ohne Kriterienfeld.
+     Das Blatt behaelt dabei sein Format – im vergroesserten Ausschnitt laesst
+     sich so ein- und ausschalten, ohne dass das Bild springt. */
+  var mess = false;
   function extra() { return overlay ? LUPE_H : (krit && K ? KRIT_H : 0); }
+
+  /* Zoom und Markieren. Der Ausschnitt wird ueber seine Mitte in
+     Blattmillimetern gemerkt, Striche ebenfalls in Millimetern: so sitzen
+     sie in jeder Vergroesserung und in beiden Fenstern an derselben Stelle
+     der Kurve. ME kennzeichnet, was dieses Fenster selbst verschickt hat. */
+  var ME = Math.random().toString(36).slice(2, 10);
+  var ZMAX = 8, ZSTEPS = [1, 1.5, 2, 3, 4, 6, 8];
+  var view = { z: 1, cx: MM_W / 2, cy: 81 };
+  var G = { S0: 4, aw: 0, ah: 0, cw: 0, ch: 0, tx: 0, ty: 0 };   /* Masse des letzten Bildes */
+  var strokes = [], strokeNo = 0, tool = 'move', penCol = '#e02020';
+  var base = null, bctx = null, mctx = null;                    /* Blatt ohne Striche */
+  var PEN_PX = 2.6, MARKER_PX = 15, ERASE_PX = 10;
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
 
   /* Der normale Schlag zum Vergleich: Sinusrhythmus ohne Block und ohne
      Besonderheiten, mit der eingestellten Frequenz (begrenzt auf 60 bis 100),
@@ -213,13 +233,13 @@
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
     /* Der normale Schlag liegt unter der Kurve: wo beide gleich laufen,
        bleibt nur ein gruener Saum, wo sie abweichen, steht er frei. */
-    if (krit && K && ref) {
-      ctx.strokeStyle = KGREEN; ctx.lineWidth = Math.max(2.6, S * 0.72); ctx.globalAlpha = 0.85;
+    if ((krit || mess) && K && ref) {
+      ctx.strokeStyle = KGREEN; ctx.lineWidth = Math.max(2.6, LW * 0.72); ctx.globalAlpha = 0.85;
       for (c = 0; c < 2; c++) for (r = 0; r < 6; r++)
         refTrace(c * 6 + r, 0, SEC, COLX[c], ROW0 + r * PITCH, SPEED, GAIN, 17.5);
       ctx.globalAlpha = 1;
     }
-    ctx.strokeStyle = '#111'; ctx.lineWidth = Math.max(1.05, S * 0.26);
+    ctx.strokeStyle = '#111'; ctx.lineWidth = Math.max(1.05, LW * 0.26);
 
     for (c = 0; c < 2; c++) for (r = 0; r < 6; r++) {
       var L = c * 6 + r, x0 = COLX[c], y = ROW0 + r * PITCH;
@@ -252,7 +272,7 @@
       var x0 = COLX[c], xa = x0 + b.on * SPEED, xz = x0 + b.off * SPEED;
       ctx.fillStyle = 'rgba(21, 101, 192, 0.13)';
       ctx.fillRect(px(xa), px(top), px(xz - xa), px(bot - top));
-      ctx.strokeStyle = BLUE; ctx.lineWidth = Math.max(1, S * 0.18);
+      ctx.strokeStyle = BLUE; ctx.lineWidth = Math.max(1, LW * 0.18);
       ctx.setLineDash([px(0.8), px(0.8)]);
       ctx.beginPath();
       ctx.moveTo(px(xa), px(top)); ctx.lineTo(px(xa), px(bot));
@@ -320,18 +340,18 @@
                       : (late ? 'rgba(216, 27, 27, 0.16)' : 'rgba(27, 138, 58, 0.14)');
         ctx.fillRect(px(xOn), px(by), px(xo - xOn), px(bh));
       }
-      ctx.strokeStyle = BLUE; ctx.lineWidth = Math.max(1.2, S * 0.24);
+      ctx.strokeStyle = BLUE; ctx.lineWidth = Math.max(1.2, LW * 0.24);
       ctx.setLineDash([px(1), px(0.8)]);
       ctx.beginPath(); ctx.moveTo(px(xOn), px(by)); ctx.lineTo(px(xOn), px(by + bh));
       ctx.moveTo(px(xOff), px(by)); ctx.lineTo(px(xOff), px(by + bh)); ctx.stroke();
       ctx.setLineDash([]);
-      ctx.strokeStyle = '#111'; ctx.lineWidth = Math.max(1.4, S * 0.36);
+      ctx.strokeStyle = '#111'; ctx.lineWidth = Math.max(1.4, LW * 0.36);
       ctx.lineJoin = 'round';
       trace(L, a, z, bx, base, MMPS, G, 0);
       if (o) {
         var xp = bx + (o.t - a) * MMPS, yp = base - o.v * G;
         var oc = lim === undefined ? '#333' : (late ? RED : GREEN);
-        ctx.strokeStyle = oc; ctx.lineWidth = Math.max(1.4, S * 0.3);
+        ctx.strokeStyle = oc; ctx.lineWidth = Math.max(1.4, LW * 0.3);
         ctx.beginPath(); ctx.moveTo(px(xp), px(by)); ctx.lineTo(px(xp), px(by + bh)); ctx.stroke();
         ctx.fillStyle = oc;
         ctx.beginPath(); ctx.arc(px(xp), px(yp), Math.max(3, S * 0.8), 0, 2 * Math.PI); ctx.fill();
@@ -398,7 +418,7 @@
   }
   /* Messstrecke mit Endstrichen */
   function bar(x1, x2, y, c) {
-    ctx.strokeStyle = c; ctx.lineWidth = Math.max(1.5, S * 0.34); ctx.setLineDash([]);
+    ctx.strokeStyle = c; ctx.lineWidth = Math.max(1.5, LW * 0.34); ctx.setLineDash([]);
     ctx.beginPath();
     ctx.moveTo(px(x1), px(y)); ctx.lineTo(px(x2), px(y));
     ctx.moveTo(px(x1), px(y - 1.2)); ctx.lineTo(px(x1), px(y + 1.2));
@@ -447,7 +467,7 @@
     if (sh.pblk) data.ps.forEach(function (p) {
       if (p.used || p.t < 0.08 || p.t > SEC - 0.08) return;
       var X = x0 + p.t * SPEED, Y = yII - data.leads[1][idx(p.t)] * GAIN;
-      ctx.strokeStyle = RED; ctx.lineWidth = Math.max(1.5, S * 0.34);
+      ctx.strokeStyle = RED; ctx.lineWidth = Math.max(1.5, LW * 0.34);
       ctx.beginPath(); ctx.arc(px(X), px(Y), px(2.4), 0, 2 * Math.PI); ctx.stroke();
       tag('kein QRS', X, yb + 3.7, 2.3, RED, 'center');
     });
@@ -494,11 +514,11 @@
       if (Math.abs(v) < 0.045) continue;
       var bl = data.leads[Lx][idx(a.on - 0.02)], tj = a.off + 0.04;
       var yB = y0 - bl * GAIN, yJ = y0 - (bl + v) * GAIN, xj = xx + tj * SPEED;
-      ctx.strokeStyle = GREEN; ctx.lineWidth = Math.max(1.2, S * 0.26);
+      ctx.strokeStyle = GREEN; ctx.lineWidth = Math.max(1.2, LW * 0.26);
       ctx.setLineDash([px(0.9), px(0.7)]);
       ctx.beginPath(); ctx.moveTo(px(xx + (a.on - 0.10) * SPEED), px(yB));
       ctx.lineTo(px(xj + 4.5), px(yB)); ctx.stroke(); ctx.setLineDash([]);
-      ctx.strokeStyle = RED; ctx.lineWidth = Math.max(2, S * 0.5);
+      ctx.strokeStyle = RED; ctx.lineWidth = Math.max(2, LW * 0.5);
       ctx.beginPath(); ctx.moveTo(px(xj), px(yB)); ctx.lineTo(px(xj), px(yJ)); ctx.stroke();
       /* Mit U- oder J-Welle steht der Wert unter der Kurve, sonst verdeckt er sie */
       if ((sh.u || sh.j) && v < 0) tag(fmm(v), xj + 1.2, yJ + 3.4, 2.3, RED, 'left');
@@ -588,7 +608,7 @@
     /* Legende ueber der Textspalte */
     var TX = X + 3 + 3 * bw + 2 * gap + 4, lx = TX;
     function leg(c, lw, label) {
-      ctx.strokeStyle = c; ctx.lineWidth = Math.max(1.4, S * lw);
+      ctx.strokeStyle = c; ctx.lineWidth = Math.max(1.4, LW * lw);
       ctx.beginPath(); ctx.moveTo(px(lx), px(Y + 4.3)); ctx.lineTo(px(lx + 7), px(Y + 4.3)); ctx.stroke();
       text(label, lx + 8.2, Y + 5.2, 2.5, '#444');
       lx += 8.2 + twid(label, 2.5) + 4.5;
@@ -607,28 +627,28 @@
       ctx.fillStyle = '#fffaf7'; ctx.fillRect(px(bx), px(by), px(bw), px(bh));
       grid(bx, by, bw, bh, 5, 1);
       if (a) {
-        ctx.strokeStyle = 'rgba(21, 101, 192, .75)'; ctx.lineWidth = Math.max(1, S * 0.2);
+        ctx.strokeStyle = 'rgba(21, 101, 192, .75)'; ctx.lineWidth = Math.max(1, LW * 0.2);
         ctx.setLineDash([px(1), px(0.8)]);
         ctx.beginPath(); ctx.moveTo(px(tx(a.on)), px(by)); ctx.lineTo(px(tx(a.on)), px(by + bh));
         ctx.moveTo(px(tx(a.off)), px(by)); ctx.lineTo(px(tx(a.off)), px(by + bh)); ctx.stroke();
         ctx.setLineDash([]);
       }
       ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-      ctx.strokeStyle = KGREEN; ctx.lineWidth = Math.max(3, S * 0.85); ctx.globalAlpha = 0.85;
+      ctx.strokeStyle = KGREEN; ctx.lineWidth = Math.max(3, LW * 0.85); ctx.globalAlpha = 0.85;
       refTrace(L, t0, t1, bx, base, MMPS, G, 0);
       ctx.globalAlpha = 1;
-      ctx.strokeStyle = '#111'; ctx.lineWidth = Math.max(1.4, S * 0.36);
+      ctx.strokeStyle = '#111'; ctx.lineWidth = Math.max(1.4, LW * 0.36);
       trace(L, t0, t1, bx, base, MMPS, G, 0);
 
       /* ST-Strecke gegen die PQ-Strecke */
       if (bm.st && a && K.st) {
         var v = K.st[L], bl = val(a.on - 0.02), tj = a.off + 0.04;
-        ctx.strokeStyle = GREEN; ctx.lineWidth = Math.max(1.3, S * 0.3);
+        ctx.strokeStyle = GREEN; ctx.lineWidth = Math.max(1.3, LW * 0.3);
         ctx.setLineDash([px(1.2), px(0.9)]);
         ctx.beginPath(); ctx.moveTo(px(tx(a.on - 0.14)), px(vy(bl)));
         ctx.lineTo(px(tx(tj + 0.22)), px(vy(bl))); ctx.stroke(); ctx.setLineDash([]);
         if (Math.abs(v) >= 0.045) {
-          ctx.strokeStyle = RED; ctx.lineWidth = Math.max(2.2, S * 0.6);
+          ctx.strokeStyle = RED; ctx.lineWidth = Math.max(2.2, LW * 0.6);
           ctx.beginPath(); ctx.moveTo(px(tx(tj)), px(vy(bl))); ctx.lineTo(px(tx(tj)), px(vy(bl + v))); ctx.stroke();
           tag('ST ' + fmm(v) + ' mm', tx(tj) + 1.6, vy(bl) + (v > 0 ? 3.6 : -1.2), 2.6, RED, 'left');
         } else tag('ST \u00b10', tx(tj) + 1.6, vy(bl) + 3.6, 2.6, GREEN, 'left');
@@ -714,22 +734,315 @@
     kritText(TX, by - 1.5, X + W - 3 - TX, bh + 2.5);
   }
 
+  /* Gezeichnet wird immer nur der sichtbare Ausschnitt, in voller
+     Aufloesung: das Blatt wird nicht als Bild vergroessert, sondern neu
+     geschrieben. Die Zeichenflaeche ist deshalb nie groesser als das Fenster. */
   function draw() {
     if (!root || !data) return;
     var wrap = root.querySelector('.ekgPaper');
     var aw = wrap.clientWidth, ah = wrap.clientHeight;
     if (aw < 50 || ah < 50) return;
     MM_H = 162 + extra();
-    S = Math.min(aw / MM_W, ah / MM_H);
+    var S0 = Math.min(aw / MM_W, ah / MM_H);
+    /* Ausschnitt aus dem anderen Fenster: so weit vergroessern, dass er hier
+       ganz zu sehen ist – auch wenn dieses Fenster eine andere Form hat. */
+    if (rv) {
+      view.z = clamp(Math.min(aw / (rv.vw * S0), ah / (rv.vh * S0)), 1, ZMAX);
+      if (view.z < 1.005) view.z = 1;
+    }
+    S = S0 * view.z;
+    LW = S / Math.sqrt(view.z);
+    var cw = Math.floor(Math.min(aw, MM_W * S)), ch = Math.floor(Math.min(ah, MM_H * S));
+    var vw = cw / S, vh = ch / S;
+    var x = clamp(view.cx - vw / 2, 0, Math.max(0, MM_W - vw));
+    var y = clamp(view.cy - vh / 2, 0, Math.max(0, MM_H - vh));
+    view.cx = x + vw / 2; view.cy = y + vh / 2;
+    G = { S0: S0, aw: aw, ah: ah, cw: cw, ch: ch, tx: Math.round(x * S), ty: Math.round(y * S) };
     var dpr = global.devicePixelRatio || 1;
-    cv.style.width = Math.floor(MM_W * S) + 'px';
-    cv.style.height = Math.floor(MM_H * S) + 'px';
-    cv.width = Math.floor(MM_W * S * dpr);
-    cv.height = Math.floor(MM_H * S * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    var pw = Math.floor(cw * dpr), ph = Math.floor(ch * dpr);
+    if (cv.width !== pw || cv.height !== ph) {
+      cv.style.width = cw + 'px'; cv.style.height = ch + 'px';
+      cv.width = base.width = pw; cv.height = base.height = ph;
+    }
+    ctx = bctx;
+    ctx.setTransform(dpr, 0, 0, dpr, -G.tx * dpr, -G.ty * dpr);
     sheet();
+    if (K && (krit || mess)) kritMarks();
     if (overlay) { marks(); lupe(); }
-    else if (krit && K) { kritMarks(); kritPanel(); }
+    else if (krit && K) kritPanel();
+    ctx = mctx;
+    compose();
+    syncZoom();
+  }
+
+  /* ---------- Zoom ---------- */
+
+  var pend = false;
+  /* Neu zeichnen, hoechstens einmal je Bild. Der Zeitgeber faengt ein
+     verdecktes Fenster ab, in dem requestAnimationFrame nicht mehr laeuft. */
+  function schedule() {
+    if (pend) return;
+    pend = true;
+    var run = function () { if (!pend) return; pend = false; if (isOpen()) draw(); };
+    if (global.requestAnimationFrame) global.requestAnimationFrame(run);
+    setTimeout(run, 60);
+  }
+
+  /* Blattpunkt (mm) unter einer Bildschirmstelle */
+  function mmAt(cx, cy) {
+    var r = cv.getBoundingClientRect();
+    return [(G.tx + cx - r.left) / S, (G.ty + cy - r.top) / S];
+  }
+  /* Vergroesserung z so einstellen, dass der Blattpunkt m an der
+     Bildschirmstelle (cx, cy) liegt. Damit laufen Mausrad, zwei Finger und
+     Verschieben ueber denselben Weg. */
+  function place(z, m, cx, cy) {
+    z = clamp(z, 1, ZMAX);
+    if (z < 1.03) z = 1;
+    var wr = root.querySelector('.ekgPaper').getBoundingClientRect();
+    var S2 = G.S0 * z;
+    var cw = Math.min(G.aw, MM_W * S2), ch = Math.min(G.ah, MM_H * S2);
+    var left = wr.left + (G.aw - cw) / 2, top = wr.top + (G.ah - ch) / 2;
+    view = { z: z, cx: m[0] - (cx - left) / S2 + cw / S2 / 2, cy: m[1] - (cy - top) / S2 + ch / S2 / 2 };
+    rv = null;
+    schedule();
+    sendView();
+  }
+  function zoomAt(z, cx, cy) {
+    if (cx === undefined) {
+      var r = cv.getBoundingClientRect();
+      cx = r.left + r.width / 2; cy = r.top + r.height / 2;
+    }
+    place(z, mmAt(cx, cy), cx, cy);
+  }
+  function zoomStep(dir) {
+    var z = view.z, i;
+    if (dir > 0) { for (i = 0; i < ZSTEPS.length; i++) if (ZSTEPS[i] > z * 1.02) return zoomAt(ZSTEPS[i]); }
+    else for (i = ZSTEPS.length - 1; i >= 0; i--) if (ZSTEPS[i] < z / 1.02) return zoomAt(ZSTEPS[i]);
+  }
+  function syncZoom() {
+    if (!root) return;
+    root.querySelector('#ekgZ1').textContent = Math.round(view.z * 100) + ' %';
+    root.querySelector('#ekgZ1').classList.toggle('on', view.z > 1);
+    root.querySelector('#ekgZo').disabled = view.z <= 1;
+    root.querySelector('#ekgZi').disabled = view.z >= ZMAX;
+    cv.className = 't-' + tool + (view.z > 1 ? ' zoomed' : '');
+  }
+
+  /* Was hier zu sehen ist: Mitte und Groesse des Ausschnitts in mm. Das
+     andere Fenster zeigt mindestens diesen Ausschnitt (siehe draw). */
+  var viewT = null, rv = null;
+  function viewMsg() {
+    var m = { by: ME, z: view.z, cx: view.cx, cy: view.cy };
+    if (rv) { m.vw = rv.vw; m.vh = rv.vh; }
+    else if (G) {
+      var S2 = G.S0 * view.z;
+      m.vw = Math.min(G.aw, MM_W * S2) / S2; m.vh = Math.min(G.ah, MM_H * S2) / S2;
+    }
+    return m;
+  }
+  function sendView() {
+    if (viewT || !host) return;
+    viewT = setTimeout(function () {
+      viewT = null;
+      host.command('ecg12:view', viewMsg());
+    }, 30);
+  }
+
+  /* ---------- Markieren ---------- */
+
+  function compose() {
+    var dpr = global.devicePixelRatio || 1;
+    mctx.setTransform(1, 0, 0, 1, 0, 0);
+    mctx.globalAlpha = 1; mctx.globalCompositeOperation = 'source-over';
+    mctx.drawImage(base, 0, 0);
+    mctx.setTransform(dpr, 0, 0, dpr, -G.tx * dpr, -G.ty * dpr);
+    mctx.lineJoin = 'round'; mctx.lineCap = 'round';
+    strokes.forEach(paintStroke);
+    mctx.globalAlpha = 1; mctx.globalCompositeOperation = 'source-over';
+  }
+  /* Der Marker liegt wie ein Leuchtstift ueber der Kurve: durchscheinend
+     und abdunkelnd, die Kurve bleibt darunter schwarz. */
+  function paintStroke(st) {
+    var p = st.pts, w = Math.max(1.2, st.w * S), i;
+    if (!p.length) return;
+    mctx.globalAlpha = st.a || 1;
+    mctx.globalCompositeOperation = st.a ? 'multiply' : 'source-over';
+    if (p.length === 1) {
+      mctx.fillStyle = st.col;
+      mctx.beginPath(); mctx.arc(p[0][0] * S, p[0][1] * S, w / 2, 0, 6.2832); mctx.fill();
+      return;
+    }
+    mctx.strokeStyle = st.col; mctx.lineWidth = w;
+    mctx.beginPath(); mctx.moveTo(p[0][0] * S, p[0][1] * S);
+    for (i = 1; i < p.length; i++) mctx.lineTo(p[i][0] * S, p[i][1] * S);
+    mctx.stroke();
+  }
+
+  function distPS(p, a, b) {
+    var dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy;
+    var t = l ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l : 0;
+    t = t < 0 ? 0 : (t > 1 ? 1 : t);
+    var ex = p[0] - a[0] - t * dx, ey = p[1] - a[1] - t * dy;
+    return Math.sqrt(ex * ex + ey * ey);
+  }
+  /* Radieren: jeder Strich, dem der Radierer nahe kommt, verschwindet ganz. */
+  function eraseAlong(a, b) {
+    var r = ERASE_PX / S, gone = [];
+    strokes.forEach(function (st) {
+      var p = st.pts, lim = r + st.w / 2, hit = false, i;
+      for (i = 0; i < p.length && !hit; i++) hit = distPS(p[i], a, b) <= lim;
+      for (i = 1; i < p.length && !hit; i++) hit = distPS(a, p[i - 1], p[i]) <= lim || distPS(b, p[i - 1], p[i]) <= lim;
+      if (hit) gone.push(st.id);
+    });
+    if (gone.length) mark({ op: 'del', ids: gone }, true);
+  }
+
+  /* Eine Aenderung an den Markierungen ausfuehren; `own` schickt sie
+     ausserdem an das andere Fenster. */
+  function mark(m, own) {
+    if (m.op === 'add') {
+      if (!strokes.some(function (s) { return s.id === m.s.id; }))
+        strokes.push({ id: m.s.id, col: m.s.col, w: m.s.w, a: m.s.a || 0, pts: m.s.pts.slice() });
+    } else if (m.op === 'ext') {
+      strokes.forEach(function (s) { if (s.id === m.id) s.pts = s.pts.concat(m.pts); });
+    } else if (m.op === 'del') {
+      strokes = strokes.filter(function (s) { return m.ids.indexOf(s.id) < 0; });
+    } else if (m.op === 'clear') strokes = [];
+    else if (m.op === 'set') {
+      strokes = (m.strokes || []).map(function (s) {
+        return { id: s.id, col: s.col, w: s.w, a: s.a || 0, pts: s.pts.slice() };
+      });
+    }
+    if (isOpen() && !pend) compose();
+    if (own && host) { m.by = ME; host.command('ecg12:mark', m); }
+  }
+
+  /* Der laufende Strich geht in Stuecken hinaus, damit er im anderen
+     Fenster mitwaechst und nicht erst beim Absetzen erscheint. */
+  var cur = null, curSent = 0, curT = null;
+  function flush() {
+    if (curT) { clearTimeout(curT); curT = null; }
+    if (!cur || !host || cur.pts.length <= curSent) return;
+    if (!curSent) host.command('ecg12:mark', { by: ME, op: 'add',
+      s: { id: cur.id, col: cur.col, w: cur.w, a: cur.a, pts: cur.pts.slice() } });
+    else host.command('ecg12:mark', { by: ME, op: 'ext', id: cur.id, pts: cur.pts.slice(curSent) });
+    curSent = cur.pts.length;
+  }
+  function dropCur() {
+    if (!cur) return;
+    var id = cur.id, sent = curSent;
+    if (curT) { clearTimeout(curT); curT = null; }
+    cur = null; curSent = 0;
+    strokes = strokes.filter(function (s) { return s.id !== id; });
+    compose();
+    if (sent && host) host.command('ecg12:mark', { by: ME, op: 'del', ids: [id] });
+  }
+
+  /* Was das andere Fenster geschickt hat. Eigenes kommt ueber die Steuerung
+     zurueck und wird uebergangen. */
+  function remote(kind, a) {
+    if (!a || a.by === ME) return;
+    if (kind === 'view') {
+      view = { z: clamp(+a.z || 1, 1, ZMAX), cx: +a.cx || 0, cy: +a.cy || 0 };
+      rv = (a.vw > 0 && a.vh > 0) ? { vw: +a.vw, vh: +a.vh } : null;
+      if (isOpen()) draw();
+    } else if (kind === 'mark') mark(a, false);
+  }
+
+  function setTool(t) {
+    tool = t;
+    Array.prototype.forEach.call(root.querySelectorAll('[data-tool]'), function (b) {
+      b.classList.toggle('on', b.getAttribute('data-tool') === t);
+    });
+    syncZoom();
+  }
+
+  /* Zeiger: ein Finger oder die Maus arbeitet mit dem gewaehlten Werkzeug,
+     zwei Finger vergroessern und verschieben immer. */
+  function wirePointer() {
+    var pts = {}, n = 0, grab = null, pinch = null, last = null;
+    function two() {
+      var k = Object.keys(pts), a = pts[k[0]], b = pts[k[1]];
+      return { d: Math.max(20, Math.sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]))),
+               x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 };
+    }
+    cv.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+      pts[e.pointerId] = [e.clientX, e.clientY]; n = Object.keys(pts).length;
+      e.preventDefault();
+      if (n === 2) {
+        dropCur(); grab = null;
+        var t = two();
+        pinch = { d: t.d, z: view.z, m: mmAt(t.x, t.y) };
+        return;
+      }
+      if (n > 2) return;
+      var m = mmAt(e.clientX, e.clientY);
+      last = m;
+      if (tool === 'move') { grab = m; cv.classList.add('grabbing'); }
+      else if (tool === 'erase') eraseAlong(m, m);
+      else {
+        cur = { id: ME + '-' + (++strokeNo), col: penCol, pts: [m],
+                w: (tool === 'marker' ? MARKER_PX : PEN_PX) / S, a: tool === 'marker' ? 0.38 : 0 };
+        curSent = 0;
+        strokes.push(cur);
+        compose();
+      }
+    });
+    cv.addEventListener('pointermove', function (e) {
+      if (!pts[e.pointerId]) return;
+      pts[e.pointerId] = [e.clientX, e.clientY];
+      e.preventDefault();
+      if (n === 2 && pinch) {
+        var t = two();
+        place(pinch.z * t.d / pinch.d, pinch.m, t.x, t.y);
+        return;
+      }
+      if (n !== 1) return;
+      if (grab) { if (view.z > 1) place(view.z, grab, e.clientX, e.clientY); return; }
+      var m = mmAt(e.clientX, e.clientY);
+      if (tool === 'erase') { if (last) eraseAlong(last, m); }
+      else if (cur) {
+        cur.pts.push(m);
+        compose();
+        if (!curT) curT = setTimeout(function () { curT = null; flush(); }, 45);
+      }
+      last = m;
+    });
+    ['pointerup', 'pointercancel'].forEach(function (ev) {
+      cv.addEventListener(ev, function (e) {
+        if (!pts[e.pointerId]) return;
+        delete pts[e.pointerId]; n = Object.keys(pts).length;
+        if (n < 2) pinch = null;
+        if (n === 0) {
+          if (cur) { flush(); cur = null; curSent = 0; }
+          grab = null; last = null;
+          cv.classList.remove('grabbing');
+        }
+      });
+    });
+    /* Mausrad und Zwei-Finger-Geste auf dem Trackpad: vergroessern an der
+       Stelle des Zeigers. */
+    cv.addEventListener('wheel', function (e) {
+      e.preventDefault();
+      var d = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
+      zoomAt(view.z * Math.exp(-d * (e.ctrlKey ? 0.012 : 0.0022)), e.clientX, e.clientY);
+    }, { passive: false });
+    cv.addEventListener('dblclick', function (e) {
+      if (tool !== 'move') return;
+      zoomAt(view.z < 1.9 ? 3 : 1, e.clientX, e.clientY);
+    });
+    document.addEventListener('keydown', function (e) {
+      if (!isOpen() || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (/input|textarea|select/i.test(e.target.tagName)) return;
+      if (e.key === '+' || e.key === '=') zoomStep(1);
+      else if (e.key === '-' || e.key === '−') zoomStep(-1);
+      else if (e.key === '0') zoomAt(1);
+      else return;
+      e.preventDefault();
+    });
   }
 
   /* ---------- Fenster ---------- */
@@ -743,8 +1056,24 @@
           '<span class="ekgTtl">12-Kanal-EKG</span>' +
           '<button id="ekgOv" title="Taste U">Umschlagpunkte zeigen</button>' +
           '<button id="ekgNm" title="Taste R">Rhythmus zeigen</button>' +
-          '<button id="ekgKr" title="Taste K">Kriterien zeigen</button>' +
-          '<button id="ekgNew">Neu schreiben</button>' +
+          '<button id="ekgKr" title="Messungen, Normkurve und Kriterienfeld unter dem Blatt – Taste K">Kriterien zeigen</button>' +
+          '<button id="ekgMs" title="grüne Normkurve und Messungen auf dem Blatt ein- und ausschalten, ohne Kriterienfeld – das Blatt behält sein Format – Taste M">Messungen zeigen</button>' +
+          '<span class="ekgGrp">' +
+            '<button id="ekgZo" class="ekgSq" title="verkleinern – Taste −">\u2212</button>' +
+            '<button id="ekgZ1" title="ganzes Blatt zeigen – Taste 0">100 %</button>' +
+            '<button id="ekgZi" class="ekgSq" title="vergrößern – Taste +, Mausrad oder zwei Finger">+</button>' +
+          '</span>' +
+          '<span class="ekgGrp">' +
+            '<button data-tool="move" class="on" title="Ausschnitt mit der Maus verschieben, Doppelklick vergrößert">Verschieben</button>' +
+            '<button data-tool="pen" title="dünner Strich">Stift</button>' +
+            '<button data-tool="marker" title="breiter, durchscheinender Leuchtstift">Marker</button>' +
+            '<button data-tool="erase" title="nimmt ganze Striche weg">Radierer</button>' +
+            '<button class="ekgSw on" data-col="#e02020" style="--sw:#e02020" title="rot"></button>' +
+            '<button class="ekgSw" data-col="#1565c0" style="--sw:#1565c0" title="blau"></button>' +
+            '<button class="ekgSw" data-col="#1b8a3a" style="--sw:#1b8a3a" title="grün"></button>' +
+            '<button class="ekgSw" data-col="#f2b200" style="--sw:#f2b200" title="gelb"></button>' +
+            '<button id="ekgMkClr" title="alle Markierungen entfernen">Markierungen löschen</button>' +
+          '</span>' +
           '<span class="ekgSp"></span>' +
           '<button id="ekgClose">Schließen</button>' +
         '</div>' +
@@ -752,11 +1081,30 @@
       '</div>';
     document.body.appendChild(root);
     cv = root.querySelector('canvas');
-    ctx = cv.getContext('2d');
+    ctx = mctx = cv.getContext('2d');
+    base = document.createElement('canvas');
+    bctx = base.getContext('2d');
+    root.querySelector('#ekgZo').onclick = function () { zoomStep(-1); };
+    root.querySelector('#ekgZi').onclick = function () { zoomStep(1); };
+    root.querySelector('#ekgZ1').onclick = function () { zoomAt(1); };
+    Array.prototype.forEach.call(root.querySelectorAll('[data-tool]'), function (b) {
+      b.onclick = function () { setTool(b.getAttribute('data-tool')); };
+    });
+    Array.prototype.forEach.call(root.querySelectorAll('[data-col]'), function (b) {
+      b.onclick = function () {
+        penCol = b.getAttribute('data-col');
+        Array.prototype.forEach.call(root.querySelectorAll('[data-col]'), function (o) {
+          o.classList.toggle('on', o === b);
+        });
+        if (tool !== 'pen' && tool !== 'marker') setTool('pen');
+      };
+    });
+    root.querySelector('#ekgMkClr').onclick = function () { mark({ op: 'clear' }, true); };
+    wirePointer();
     root.querySelector('#ekgOv').onclick = function () { host.command('ecg12:overlay'); };
     root.querySelector('#ekgNm').onclick = function () { host.command('ecg12:name'); };
     root.querySelector('#ekgKr').onclick = function () { host.command('ecg12:krit'); };
-    root.querySelector('#ekgNew').onclick = function () { host.command('ecg12:new'); };
+    root.querySelector('#ekgMs').onclick = function () { host.command('ecg12:mess'); };
     root.querySelector('#ekgClose').onclick = function () { host.command('ecg12:close'); };
     global.addEventListener('resize', function () { if (isOpen()) draw(); });
     /* Vollbild und Fensterwechsel aendern die Flaeche, ohne dass immer ein
@@ -785,9 +1133,12 @@
     b = root.querySelector('#ekgKr');
     b.classList.toggle('on', krit);
     b.textContent = krit ? 'Kriterien ausblenden' : 'Kriterien zeigen';
+    b = root.querySelector('#ekgMs');
+    b.classList.toggle('on', mess);
+    b.textContent = mess ? 'Messungen ausblenden' : 'Messungen zeigen';
   }
 
-  /* p = { state, seed, at, ov, nm, kr } – die drei Schalter reisen mit, damit
+  /* p = { state, seed, at, ov, nm, kr, ms } – die vier Schalter reisen mit, damit
      ein spaeter geoeffnetes Fenster dasselbe zeigt. */
   function show(p) {
     if (!root) build();
@@ -799,6 +1150,10 @@
     if (p.ov !== undefined) overlay = !!p.ov;
     if (p.nm !== undefined) nameOn = !!p.nm;
     if (p.kr !== undefined) krit = !!p.kr && !overlay;
+    if (p.ms !== undefined) mess = !!p.ms;
+    /* Ein neues Blatt beginnt unvergroessert und ohne Markierungen. */
+    view = { z: 1, cx: MM_W / 2, cy: 81 }; rv = null;
+    strokes = []; cur = null; curSent = 0;
     root.style.display = 'flex';
     syncBtn();
     draw();
@@ -809,11 +1164,18 @@
   function setOverlay(on) { overlay = !!on; if (overlay) krit = false; syncBtn(); if (isOpen()) draw(); }
   function setKrit(on) { krit = !!on; if (krit) overlay = false; syncBtn(); if (isOpen()) draw(); }
   function setName(on) { nameOn = !!on; syncBtn(); if (isOpen()) draw(); }
+  function setMess(on) { mess = !!on; syncBtn(); if (isOpen()) draw(); }
 
   global.EKG12 = {
     init: function (h) { host = h; },
     show: show, hide: hide, isOpen: isOpen, setOverlay: setOverlay,
-    setName: setName, setKrit: setKrit,
+    setName: setName, setKrit: setKrit, setMess: setMess, remote: remote,
+    /* Ausschnitt und Markierungen als Nachrichten – fuer ein Fenster, das
+       erst spaeter dazukommt oder neu geladen wurde. */
+    sync: function () {
+      return { view: viewMsg(), mark: { by: ME, op: 'set', strokes: strokes } };
+    },
+    _view: function () { return { z: view.z, cx: view.cx, cy: view.cy, n: strokes.length }; },
     _krit: function () { return K; },
     /* fuer Pruefungen von aussen */
     _data: function () { return data; }, _meas: function () { return meas; }

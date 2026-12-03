@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Simulationssteuerung</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+/* Am Handy (Touch, kleiner Bildschirm) gleich zur Handy-Fassung – so reicht
+   im QR-Code die kurze Startadresse. ?desktop erzwingt diese Seite. */
+(function () {
+  try {
+    if (window.top !== window.self || /[?&]desktop\b/.test(location.search)) return;
+    if (matchMedia('(pointer: coarse)').matches &&
+        Math.min(screen.width, screen.height) < 600) location.replace('mobil.html');
+  } catch (e) {}
+})();
+</script>
+<link rel="stylesheet" href="style.css?v=202612010055">
+<link rel="stylesheet" href="mobil.css?v=202612010055">
+<link rel="stylesheet" href="steuerung.css?v=202612010055">
+</head>
+<body class="ctlpage">
+<div id="control">
+  <header id="chead">
+    <div class="brand">
+      <span class="logo" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h4l2-5 4 10 2-5h8"/></svg></span>
+      <div><h1>Simulationssteuerung</h1>
+        <span id="build" title="Dateistand – zeigt das Fenster eine aeltere Fassung, hilft Neuladen mit Umschalt+Neu laden">Stand 01.12.2026</span></div>
+    </div>
+    <span id="link">nicht verbunden</span>
+    <div id="srch">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="srchIn" type="text" role="combobox" aria-expanded="false" aria-controls="srchList" aria-autocomplete="list"
+             autocomplete="off" spellcheck="false" placeholder="Szenario, Rhythmus, Medikament, Wert …" aria-label="Suchen">
+      <kbd id="srchKey">⌘K</kbd>
+      <div id="srchList" role="listbox" aria-label="Treffer" hidden></div>
+    </div>
+    <span class="spacer"></span>
+    <button class="b" id="btnOpen">Monitor öffnen</button>
+    <button class="b" id="btnFreeze" data-kbd="P" title="Taste P">Standbild</button>
+    <button class="b" id="btnClear" data-kbd="L" title="Taste L – löscht alle Kurven; der Monitor steht eine Sekunde still und zeichnet dann von links neu">Kurven löschen</button>
+    <button class="b" id="btnEkg" data-kbd="E" title="Taste E – schreibt zehn Sekunden in zwölf Ableitungen">12-Kanal-EKG</button>
+    <span class="hsep"></span>
+    <button class="b" id="btnDefi" title="Defibrillator öffnen">Defi</button>
+    <button class="b" id="btnPacer" title="Externen Schrittmacher öffnen">Schrittmacher</button>
+  </header>
+
+  <div id="cbody">
+    <section id="cleft" class="col">
+      <div class="card">
+        <div class="cardhead"><h2 class="sec">Fall</h2><span class="note" id="fallNote">ein Klick setzt Rhythmus, Druck, Sättigung und Labor</span></div>
+        <div class="seg" id="fallTabs" role="tablist" aria-label="Fall">
+          <button role="tab" id="tabSz" aria-selected="true" aria-controls="paneSz">Szenarien</button>
+          <button role="tab" id="tabRh" aria-selected="false" aria-controls="paneRh">Nur Rhythmus</button>
+        </div>
+        <div id="paneSz" class="pane" role="tabpanel" aria-labelledby="tabSz">
+          <h2 class="sec only-embed">Szenarien</h2>
+          <div id="presetRow"></div>
+        </div>
+        <div id="paneRh" class="pane" role="tabpanel" aria-labelledby="tabRh" hidden>
+          <h2 class="sec only-embed">Nur der Herzrhythmus</h2>
+          <p class="hint">Ändert allein den Rhythmus. Druck, Sättigung und Labor bleiben stehen,
+             wie sie sind – für den vollständigen Fall ein Szenario nehmen.</p>
+          <div id="rhythmBox"></div>
+        </div>
+      </div>
+      <div class="card">
+        <h2 class="sec">Artefakte</h2>
+        <div class="btnrow" id="artRow"></div>
+      </div>
+    </section>
+
+    <div id="cmain">
+    <section id="cmid" class="col">
+      <div class="card mon">
+        <div class="monhead">
+          <span id="szNow" title="zuletzt gewähltes Szenario">kein Szenario gewählt</span>
+          <span class="dot">·</span>
+          <span id="rhythmNow">Sinusrhythmus</span>
+          <span class="right">Vorschau · Ableitung II</span>
+        </div>
+        <div class="monbody">
+          <h2 class="sec only-embed">Vorschau &amp; Istwerte</h2>
+          <canvas id="preview"></canvas>
+          <div id="live">
+            <div class="hr"><div class="k">HF</div><div class="n num" id="lv-hr">--</div></div>
+            <div class="spo2"><div class="k">SpO₂</div><div class="n num" id="lv-spo2">--</div></div>
+            <div class="art"><div class="k">ABP</div><div class="n num" id="lv-art">--</div></div>
+            <div class="af"><div class="k">AF</div><div class="n num" id="lv-af">--</div></div>
+            <div class="cvp"><div class="k">ZVD</div><div class="n num" id="lv-cvp">--</div></div>
+            <div class="temp"><div class="k">Temp</div><div class="n num" id="lv-temp">--</div></div>
+          </div>
+        </div>
+        <div id="lvstat">–</div>
+      </div>
+
+      <div class="card">
+        <div class="cardhead">
+          <h2 class="sec">Vitalwerte</h2>
+          <span class="spacer"></span>
+          <span class="note">Übergang</span>
+          <span class="seg" id="transRow"></span>
+        </div>
+        <div id="decompNote" style="display:none"></div>
+        <div id="sliders"></div>
+        <div class="cardfoot">
+          <button class="b tog active" id="btnDecomp"
+            title="Kalium ab 8,0 mmol/l führt zu Kammerflimmern, ein systolischer Druck unter 50 mmHg zur Asystolie">Kritische Werte entgleisen</button>
+        </div>
+      </div>
+
+      <details class="acc" id="accEkg">
+        <summary><h2 class="sec">EKG-Form</h2><span class="sum" id="sumEkg"></span></summary>
+        <div class="accbody">
+          <div class="lbl">T-Welle (Ischämie, Elektrolyte)</div>
+          <div class="btnrow" id="twRow"></div>
+          <div class="lbl">Erregungsleitung – Schenkel- und Faszikelblöcke</div>
+          <div class="btnrow" id="blockRow"></div>
+          <div id="ekgSliders"></div>
+        </div>
+      </details>
+
+      <details class="acc" id="accLab">
+        <summary><h2 class="sec">Labor / BGA</h2><span class="sum" id="sumLab"></span>
+          <button class="b sm" id="btnBgaQuick" data-kbd="B" title="Taste B">BGA abnehmen</button></summary>
+        <div class="accbody">
+          <div class="btnrow">
+            <button class="b" id="btnBga">BGA abnehmen</button>
+            <button class="b active" id="btnLacAuto">Laktat automatisch</button>
+            <select class="b" id="probentyp" aria-label="Probentyp">
+              <option>Arteriell</option>
+              <option>Venös</option>
+              <option>Kapillär</option>
+            </select>
+          </div>
+          <div id="labSliders"></div>
+        </div>
+      </details>
+
+      <details class="acc" id="accShow">
+        <summary><h2 class="sec">Anzeige &amp; Patient</h2><span class="sum" id="sumShow"></span></summary>
+        <div class="accbody">
+          <div class="lbl">Am Monitor</div>
+          <div class="btnrow" id="showRow"></div>
+          <div class="lbl">Kurvengeschwindigkeit</div>
+          <div class="btnrow" id="sweepRow"></div>
+          <div class="lbl">Patient</div>
+          <div class="btnrow pat">
+            <input class="b" id="pName" value="Mustermann, Max" aria-label="Name">
+            <input class="b" id="pAge" value="64 J." aria-label="Alter">
+            <input class="b" id="pBed" value="ICU 03" aria-label="Bett">
+          </div>
+        </div>
+      </details>
+
+      <div class="card">
+        <h2 class="sec">Protokoll</h2>
+        <div id="log"></div>
+      </div>
+    </section>
+
+    <section id="cright" class="col">
+      <div class="card defi">
+        <h2 class="sec">Defibrillation und Kardioversion</h2>
+        <div class="seg" id="defiMode"></div>
+        <div class="lbl">Energie</div>
+        <div class="btnrow" id="defiEnergy"></div>
+        <div class="lbl">Ergebnis nach dem Schock</div>
+        <div class="btnrow" id="defiOutcome"></div>
+        <button class="b shock" id="btnShock" data-kbd="D" title="Taste D">Schock abgeben</button>
+        <div id="cprCycle" style="display:none">
+          Thoraxkompressionen laufen – Rhythmuskontrolle in <b class="num" id="cprCycleT">2:00</b>
+          <button class="b" id="btnRhythmCheck" title="Zyklus vorzeitig beenden">Rhythmuskontrolle jetzt</button>
+        </div>
+        <p class="hint">Läuft die Reanimation, heißt es beim Schock erst „Alle weg!“: Die Kompressionen
+           stoppen, der Druck fällt ab, dann fällt der Schock – und danach wird zwei Minuten
+           weitergedrückt, bevor der Rhythmus beurteilt wird.</p>
+      </div>
+
+      <div class="card">
+        <h2 class="sec">Medikamente <span>Etiketten nach ISO 26825 / DIVI</span></h2>
+        <div id="medGivenWrap">
+          <div class="lbl">Gegeben <span>ohne Halbwertszeit</span>
+            <button class="b" id="btnMedConv" title="Schlägt der Rhythmus nach der Gabe um?">Rhythmusumschlag</button>
+            <button class="b" id="btnMedClear">Liste leeren</button></div>
+          <div id="medGiven"></div>
+        </div>
+        <div id="medBox"></div>
+      </div>
+    </section>
+    </div>
+  </div>
+</div>
+<div id="devOverlay"></div>
+<div id="bgaOverlay">
+  <div class="bgaSheet">
+    <div class="paper" id="bgaPaper"></div>
+    <div class="bgaBtns">
+      <button id="bgaPrint">Drucken</button>
+      <button id="bgaClose">Schließen</button>
+    </div>
+  </div>
+</div>
+<script src="engine.js?v=202612010055"></script>
+<script src="bga.js?v=202612010055"></script>
+<script src="devices.js?v=202612010055"></script>
+<script src="ekgkrit.js?v=202612010055"></script>
+<script src="ekg12.js?v=202612010055"></script>
+<script src="control.js?v=202612010055"></script>
+<script src="leitstand.js?v=202612010055"></script>
+<script src="mobil-steuerung.js?v=202612010055"></script>
+</body>
+</html>

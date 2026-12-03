@@ -27,7 +27,7 @@ body {
 }
 .num { font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
 
-/* ---------------- Monitor: Gehäuse im Stil IntelliVue MX550 ---------------- */
+/* ---------------- Monitor: Gehäuse eines Intensivmonitors ---------------- */
 
 body.monitorpage { background: #0a0a0b; }
 
@@ -56,7 +56,7 @@ body.monitorpage { background: #0a0a0b; }
   box-shadow: 0 0 0 1px #000, 0 0 0 4px #0d0e10, 0 10px 26px rgba(0,0,0,.6);
 }
 
-/* helle Kopfleiste wie beim IntelliVue */
+/* helle Kopfleiste wie an üblichen Intensivmonitoren */
 #mhead {
   display: flex; align-items: center; gap: 12px;
   padding: 4px 12px; background: linear-gradient(#e2e5e9, #c9ced4);
@@ -80,7 +80,9 @@ body.monitorpage { background: #0a0a0b; }
 #alarmbar .a.p3 { animation: blink 1s steps(1) infinite; }
 
 #mbody { flex: 1; display: flex; min-height: 0; }
-#waves { flex: 1; position: relative; min-width: 0; background: #000; }
+#waves { flex: 1; position: relative; min-width: 0; background: #000; overflow: hidden; }
+/* Ebene mit Kurven, Malebene und Beschriftung – im Standbild vergroesserbar */
+#zoomer { position: absolute; inset: 0; transform-origin: 0 0; }
 #waves canvas { display: block; width: 100%; height: 100%; }
 .lanelab {
   position: absolute; left: 8px; font-size: 12px; font-weight: 700;
@@ -104,6 +106,13 @@ body.monitorpage { background: #0a0a0b; }
 #waves #draw.erase {
   cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22'%3E%3Ccircle cx='11' cy='11' r='9' fill='rgba(255,255,255,.18)' stroke='%23000' stroke-width='3'/%3E%3Ccircle cx='11' cy='11' r='9' fill='none' stroke='%23fff' stroke-width='1.5'/%3E%3C/svg%3E") 11 11, cell;
 }
+
+#waves.zoomed #draw.move { cursor: grab; }
+#waves.zoomed #draw.move.grabbing { cursor: grabbing; }
+#waves #draw.move { cursor: default; }
+#drawbar .dzoom { display: inline-flex; align-items: center; gap: 6px; }
+#drawbar #dkZ1 { min-width: 52px; font-variant-numeric: tabular-nums; }
+.dk:disabled { opacity: .4; cursor: default; }
 
 #frozenTag {
   position: absolute; left: 50%; top: 4px; transform: translateX(-50%);
@@ -136,7 +145,7 @@ body.monitorpage { background: #0a0a0b; }
 }
 .sw.on { box-shadow: 0 0 0 2px #0f1319, 0 0 0 4px #7fa6e8; }
 
-/* Rhythmusmeldung rechts über der EKG-Kurve, grün wie beim IntelliVue */
+/* Rhythmusmeldung rechts über der EKG-Kurve, grün */
 #rhystat {
   position: absolute; right: 10px; top: 4px; text-align: right;
   pointer-events: none; font-size: 12.5px; font-weight: 600; line-height: 1.25;
@@ -442,36 +451,36 @@ select.b {
 .devimg .hot:hover { background: rgba(255,255,255,.2); box-shadow: 0 0 0 2px rgba(255,255,255,.4); }
 .devimg .knob { cursor: ns-resize; touch-action: none; }
 
-/* ---- corpuls1: Zahlen, Kurven, weiche Tasten ---- */
+/* ---- Defibrillator: Zahlen, Kurven, weiche Tasten ---- */
 
-#devCorpuls .ov.num {
+#devDefi .ov.num {
   display: flex; align-items: flex-end; justify-content: flex-end;
   font-size: 5.1em; font-weight: 500; letter-spacing: -.02em; padding-bottom: .12em;
 }
-#devCorpuls .ov.num.hr { color: #000; }
-#devCorpuls .ov.num.bl { color: #00348d; }
-#devCorpuls .ov.t {
+#devDefi .ov.num.hr { color: #000; }
+#devDefi .ov.num.bl { color: #00348d; }
+#devDefi .ov.t {
   display: flex; align-items: center; justify-content: flex-start;
   font-size: 1.95em; color: #16181c; font-weight: 500;
   font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
 }
-#devCorpuls canvas.ov { background: #fff; }
-#devCorpuls .ov.softbar { display: flex; background: #0031a1; pointer-events: none; }
-#devCorpuls .ov.softbar .c {
+#devDefi canvas.ov { background: #fff; }
+#devDefi .ov.softbar { display: flex; background: #0031a1; pointer-events: none; }
+#devDefi .ov.softbar .c {
   flex: 1; display: flex; align-items: center; justify-content: center;
   color: #fff; font-size: 1.5em; font-weight: 700; letter-spacing: .01em;
 }
-#devCorpuls .ov.softbar .c.on { background: #fff; color: #0031a1; }
-#devCorpuls .ov.chg {
+#devDefi .ov.softbar .c.on { background: #fff; color: #0031a1; }
+#devDefi .ov.chg {
   display: flex; align-items: center; justify-content: center; border-radius: 2px;
   font-size: 1.65em; font-weight: 700; letter-spacing: .04em;
 }
-#devCorpuls .ov.chg.busy { background: #e8a400; color: #1a1405; }
-#devCorpuls .ov.chg.ready { background: #d8232a; color: #fff; }
-#devCorpuls .hot.armed { animation: shockpulse .8s steps(1) infinite; }
+#devDefi .ov.chg.busy { background: #e8a400; color: #1a1405; }
+#devDefi .ov.chg.ready { background: #d8232a; color: #fff; }
+#devDefi .hot.armed { animation: shockpulse .8s steps(1) infinite; }
 @keyframes shockpulse { 50% { box-shadow: 0 0 0 5px rgba(216,35,42,.65); } }
 
-/* ---- PACE 203H: Siebensegment, Modus, Menüpunkte ---- */
+/* ---- Schrittmacher: Siebensegment, Modus, Menüpunkte ---- */
 
 #devPacer .ov.seg svg { display: block; width: 100%; height: 100%; }
 #devPacer .ov.mode { display: flex; align-items: center; }
@@ -485,7 +494,7 @@ select.b {
 #devPacer .ov.heart svg { width: 100%; height: 100%; fill: #15171b; }
 #devPacer.standby .base { filter: saturate(.7) brightness(1.02); }
 
-/* ---------------- BGA-Ausdruck (Radiometer ABL800 FLEX) ---------------- */
+/* ---------------- BGA-Ausdruck ---------------- */
 
 #bgaOverlay {
   position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
@@ -532,6 +541,8 @@ select.b {
   #bgaOverlay { position: static; display: block !important; background: none; padding: 0; }
   .bgaBtns { display: none; }
   .paper { box-shadow: none; width: 100%; max-width: 80mm; overflow: visible; padding: 0; }
+  /* Maske beim Drucken weg – WebKit (Safari, Mac-App) druckt sonst leeren Text */
+  .paper { -webkit-mask-image: none; mask-image: none; }
 }
 
 /* Dateistand im Kopf der Steuerung: zeigt sofort, ob der Browser noch eine
@@ -561,7 +572,7 @@ select.b {
   background: rgba(9,11,15,.96); z-index: 60; padding: 10px;
 }
 .ekgSheet { display: flex; flex-direction: column; gap: 8px; width: 100%; min-width: 0; min-height: 0; }
-.ekgBar { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.ekgBar { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; flex-wrap: wrap; }
 .ekgBar .ekgTtl { color: #e8ecf2; font-weight: 700; font-size: 14px; letter-spacing: .04em; margin-right: 8px; }
 .ekgBar .ekgSp { flex: 1 1 auto; }
 .ekgBar button {
@@ -570,11 +581,32 @@ select.b {
 }
 .ekgBar button:hover { background: #2b313b; }
 .ekgBar button.on { background: #2f6fd6; border-color: #5b92e8; color: #fff; }
+.ekgBar button:disabled { opacity: .4; cursor: default; }
+/* Zoom und Markieren: zwei Gruppen, durch einen Strich abgesetzt */
+.ekgGrp { display: inline-flex; align-items: center; gap: 5px; padding-left: 10px; border-left: 1px solid #3a424e; }
+.ekgBar .ekgGrp button { padding: 7px 10px; }
+.ekgBar button.ekgSq { width: 32px; padding: 7px 0; font-size: 15px; line-height: 1; }
+.ekgBar #ekgZ1 { min-width: 62px; font-variant-numeric: tabular-nums; }
+.ekgBar button.ekgSw {
+  width: 22px; height: 22px; padding: 0; border-radius: 50%;
+  background: var(--sw); border: 1px solid #545c66;
+}
+.ekgBar button.ekgSw:hover { background: var(--sw); }
+.ekgBar button.ekgSw.on { background: var(--sw); box-shadow: 0 0 0 2px #0f1319, 0 0 0 4px #7fa6e8; border-color: #545c66; }
 .ekgPaper {
   flex: 1 1 auto; min-height: 0; min-width: 0; overflow: hidden;
   display: flex; align-items: center; justify-content: center;
 }
-.ekgPaper canvas { box-shadow: 0 14px 40px rgba(0,0,0,.6); border-radius: 2px; background: #fffaf7; }
+.ekgPaper canvas {
+  box-shadow: 0 14px 40px rgba(0,0,0,.6); border-radius: 2px; background: #fffaf7;
+  touch-action: none; -webkit-user-select: none; user-select: none;
+}
+.ekgPaper canvas.t-move.zoomed { cursor: grab; }
+.ekgPaper canvas.t-move.zoomed.grabbing { cursor: grabbing; }
+.ekgPaper canvas.t-pen, .ekgPaper canvas.t-marker { cursor: crosshair; }
+.ekgPaper canvas.t-erase {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Ccircle cx='12' cy='12' r='10' fill='rgba(0,0,0,.10)' stroke='%23fff' stroke-width='3'/%3E%3Ccircle cx='12' cy='12' r='10' fill='none' stroke='%23000' stroke-width='1.5'/%3E%3C/svg%3E") 12 12, cell;
+}
 #cleft > .lbl {
   font-size: 11px; color: var(--dim); letter-spacing: .08em; text-transform: uppercase; margin-bottom: 5px;
 }

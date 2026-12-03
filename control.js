@@ -19,6 +19,24 @@
 
   /* ---------- Versand ---------- */
 
+  /* Ueber einen Webserver erreicht jede Nachricht das andere Fenster auf
+     zwei Wegen (postMessage und BroadcastChannel). Jede traegt deshalb eine
+     Nummer, und der Empfaenger nimmt sie nur einmal an – sonst wuerde ein
+     Strich im EKG doppelt angehaengt oder ein Umschalter zweimal schalten. */
+  var SID = Math.random().toString(36).slice(2), seq = 0, seen = {}, seenQ = [];
+  function out(msg) {
+    msg._n = SID + ':' + (++seq);
+    try { if (monitorWin && !monitorWin.closed) monitorWin.postMessage(msg, '*'); } catch (e) {}
+    try { if (bc) bc.postMessage(msg); } catch (e) {}
+  }
+  function fresh(m) {
+    if (!m._n) return true;
+    if (seen[m._n]) return false;
+    seen[m._n] = 1; seenQ.push(m._n);
+    if (seenQ.length > 500) delete seen[seenQ.shift()];
+    return true;
+  }
+
   /* Nicht über requestAnimationFrame drosseln: ein verdecktes Steuerfenster
      würde sonst keine Änderungen mehr ausliefern. */
   /* `ramp` = { dur, keys }: nur diese Werte laufen ueber ihre eigene Zeit
@@ -27,14 +45,11 @@
   function send(ramp) {
     var msg = { type: 'state', state: state };
     if (ramp) msg.ramp = ramp;
-    try { if (monitorWin && !monitorWin.closed) monitorWin.postMessage(msg, '*'); } catch (e) {}
-    try { if (bc) bc.postMessage(msg); } catch (e) {}
+    out(msg);
     prev.apply(JSON.parse(JSON.stringify(state)), ramp);
   }
   function cmd(c, arg) {
-    var msg = { type: 'cmd', cmd: c, arg: arg };
-    try { if (monitorWin && !monitorWin.closed) monitorWin.postMessage(msg, '*'); } catch (e) {}
-    try { if (bc) bc.postMessage(msg); } catch (e) {}
+    out({ type: 'cmd', cmd: c, arg: arg });
     if (c === 'adeno') prev.adenosine();
     if (c === 'defib') prev.defib(arg);
     if (c === 'cardio') prev.cardiovert(arg);
@@ -50,23 +65,25 @@
   window.addEventListener('message', function (e) {
     var m = e.data;
     if (!m || !m.type) return;
-    if (m.type === 'hello') { monitorWin = e.source || monitorWin; setLinked(true); send(); }
+    if (m.type === 'hello') monitorWin = e.source || monitorWin;
+    if (!fresh(m)) return;
+    if (m.type === 'hello') { setLinked(true); send(); ekgResync(); }
     if (m.type === 'readout') { setLinked(true); showLive(m.ro); }
     if (m.type === 'bga') { BGA.show(m.data); log('BGA am Monitor abgenommen'); }
     if (m.type === 'freeze') syncFreeze(m.on);
     if (m.type === 'patch') devPatch(m.patch);
-    if (m.type === 'devcmd') devCommand(m.cmd);
+    if (m.type === 'devcmd') devCommand(m.cmd, m.arg);
     if (m.type === 'event') log(m.text);
   });
   if (bc) bc.onmessage = function (e) {
     var m = e.data;
-    if (!m || !m.type) return;
-    if (m.type === 'hello') { setLinked(true); send(); }
+    if (!m || !m.type || !fresh(m)) return;
+    if (m.type === 'hello') { setLinked(true); send(); ekgResync(); }
     if (m.type === 'readout') { setLinked(true); showLive(m.ro); }
     if (m.type === 'bga') { BGA.show(m.data); log('BGA am Monitor abgenommen'); }
     if (m.type === 'freeze') syncFreeze(m.on);
     if (m.type === 'patch') devPatch(m.patch);
-    if (m.type === 'devcmd') devCommand(m.cmd);
+    if (m.type === 'devcmd') devCommand(m.cmd, m.arg);
     if (m.type === 'event') log(m.text);
   };
 
@@ -359,9 +376,7 @@
   function takeBga() {
     var d = BGA.generate(state, lastRo);
     BGA.show(d);
-    var msg = { type: 'bga', data: d };
-    try { if (monitorWin && !monitorWin.closed) monitorWin.postMessage(msg, '*'); } catch (e) {}
-    try { if (bc) bc.postMessage(msg); } catch (e) {}
+    out({ type: 'bga', data: d });
     log('BGA abgenommen – pH ' + d.ph.toFixed(2).replace('.', ',') +
         ', pCO₂ ' + d.pco2.toFixed(0) + ', pO₂ ' + d.po2.toFixed(0) +
         ', Laktat ' + d.lac.toFixed(1).replace('.', ','));
@@ -609,6 +624,8 @@
       artBtns[k].classList.toggle('active', k === patch.artefakt);
     });
     log('Szenario: <b>' + p[0] + '</b>');
+    /* Fuer die Kopfzeile der Vorschau (leitstand.js). */
+    document.dispatchEvent(new CustomEvent('szenario', { detail: p[0] }));
     send();
   }
 
@@ -667,6 +684,29 @@
         if (keys.indexOf(key) < 0) keys.push(key);
       });
       kNote = ' &nbsp;Kalium jetzt <b>' + fmt(kNeu, 0.1) + ' mmol/l</b>, EKG-Form angepasst';
+    }
+
+    /* Calciumgluconat senkt das Kalium nicht. Es stabilisiert die Membran:
+       Bei erhoehtem Kalium wird der QRS-Komplex wieder schmal und die P-Welle
+       kommt zurueck. Die hohe, spitze T-Welle und der Serumwert bleiben – das
+       Kalium muss weiterhin gesenkt werden. Das ionisierte Calcium steigt. */
+    if (m.special === 'calcium') {
+      state.lab.ca = Math.round(Math.min(1.6, (state.lab.ca || 1.19) + (m.dca || 0.15)) * 100) / 100;
+      if (kStage(state.lab.k) >= 3) {
+        state.pamp = 100; state.qrs = kQrs(90);
+        ['pamp', 'qrs'].forEach(function (key) {
+          syncSlider(key);
+          if (keys.indexOf(key) < 0) keys.push(key);
+        });
+        kNote = ' &nbsp;QRS und P-Welle erholen sich. Kalium bleibt bei <b>' + fmt(state.lab.k, 0.1) +
+                ' mmol/l</b> – die T-Welle bleibt hoch und spitz';
+        if (state.lab.k >= Engine.K_LETHAL) {
+          caUntil = Date.now() + DECOMP.CA_SCHUTZ * 1000;
+          kNote += '. Das Kammerflimmern ist f\u00fcr ' + DECOMP.CA_SCHUTZ + ' s aufgehalten – in dieser Zeit Kalium senken';
+        }
+      } else {
+        kNote = ' &nbsp;Kalium ' + fmt(state.lab.k, 0.1) + ' mmol/l, nicht erh\u00f6ht – am EKG \u00e4ndert sich nichts';
+      }
     }
 
     state.meds = (state.meds || []).concat([{ id: m.id, at: Date.now() }]);
@@ -1006,7 +1046,7 @@
     if (b) b.onclick = shock;
   })();
 
-  /* ---------- Geraetefronten (corpuls1, PACE 203H) ---------- */
+  /* ---------- Geraetefronten (Defibrillator, Schrittmacher) ---------- */
 
   /* Die Fronten laufen in beiden Fenstern. Geaendert wird immer hier: Der
      Monitor schickt seine Eingaben herauf, die Steuerung setzt den Zustand
@@ -1025,7 +1065,7 @@
     else { Devices.show(which); cmd(which === 'defi' ? 'devDefi' : 'devPacer'); }
   }
 
-  function devCommand(c) {
+  function devCommand(c, arg) {
     if (c === 'charge') { charge(); return; }
     if (c === 'shock') {
       if (!(state.defi && state.defi.charged)) {
@@ -1037,10 +1077,14 @@
     if (c === 'devclose') { Devices.hide(); cmd('devClose'); return; }
     if (c === 'dev:ecg12') { ekgToggle(); return; }
     if (c === 'ecg12:close') { ekgClose(); return; }
-    if (c === 'ecg12:new') { ekgWrite(); return; }
     if (c === 'ecg12:overlay') { ekgOverlay(); return; }
     if (c === 'ecg12:name') { ekgName(); return; }
     if (c === 'ecg12:krit') { ekgKrit(); return; }
+    if (c === 'ecg12:mess') { ekgMess(); return; }
+    /* Zoom und Markierungen: hier uebernehmen und an alle Monitore
+       weiterreichen. Wer es geschickt hat, uebergeht es (Kennung `by`). */
+    if (c === 'ecg12:view') { EKG12.remote('view', arg); cmd('ecg12view', arg); return; }
+    if (c === 'ecg12:mark') { EKG12.remote('mark', arg); cmd('ecg12mark', arg); return; }
     if (c === 'dev:defi') { devToggle('defi'); return; }
     if (c === 'dev:pacer') { devToggle('pacer'); return; }
     if (c === 'pacer:emergency') {
@@ -1083,10 +1127,13 @@
      anliegt, nicht der eingestellte Zielwert: Bei einer langen
      Uebergangszeit laeuft die Frist erst, wenn der Druck wirklich unten ist.
      Die Grenzen stehen in engine.js (K_LETHAL, SYS_LETHAL). */
-  var DECOMP = { K_WAIT: 20, BP_WAIT: 15, BRADY: 10 };
-  var decompOn = true, dk = null, dbp = null, prevFrameAt = 0;
+  /* CA_SCHUTZ: Calciumgluconat haelt das Kammerflimmern der Hyperkaliaemie
+     fuer diese Zeit auf (in Wirklichkeit 30 bis 60 Minuten). Es verschafft
+     nur Zeit – das Kalium muss in dieser Frist gesenkt werden. */
+  var DECOMP = { K_WAIT: 20, BP_WAIT: 15, BRADY: 10, CA_SCHUTZ: 60 };
+  var decompOn = true, dk = null, dbp = null, prevFrameAt = 0, caUntil = 0;
 
-  function resetDecomp() { dk = null; dbp = null; decompNote(''); }
+  function resetDecomp() { dk = null; dbp = null; caUntil = 0; decompNote(''); }
   function decompNote(txt) {
     var el = document.getElementById('decompNote');
     if (!el) return;
@@ -1104,7 +1151,10 @@
 
     /* Kalium */
     var k = Math.round(state.lab.k * 10) / 10;
-    if (perf && k >= Engine.K_LETHAL) {
+    if (perf && k >= Engine.K_LETHAL && now < caUntil) {
+      dk = null;
+      notes.push('Kalium ' + fmt(k, 0.1) + ' mmol/l – Calcium schützt noch ' + secs(caUntil - now));
+    } else if (perf && k >= Engine.K_LETHAL) {
       if (!dk) {
         dk = { at: now };
         log('<b>Kalium ' + fmt(k, 0.1) + ' mmol/l</b> – lebensbedrohlich. ' +
@@ -1238,10 +1288,21 @@
   /* Geschrieben wird der Zustand, der gerade anliegt (die Vorschau-Engine),
      nicht der Zielwert. Zustand und Zufallszahl gehen an den Monitor, damit
      beide Fenster dasselbe Blatt zeigen. */
-  var ekgOv = false, ekgNm = false, ekgKr = false;
+  var ekgOv = false, ekgNm = false, ekgKr = false, ekgMs = false, ekgLast = null;
+  /* Ein Monitor, der erst jetzt dazukommt oder neu geladen wurde, bekommt das
+     offene Blatt samt Ausschnitt und Markierungen nachgereicht. */
+  function ekgResync() {
+    if (!ekgLast || !EKG12.isOpen()) return;
+    ekgLast.ov = ekgOv; ekgLast.nm = ekgNm; ekgLast.kr = ekgKr; ekgLast.ms = ekgMs;
+    var s = EKG12.sync();
+    cmd('ecg12', ekgLast);
+    cmd('ecg12view', s.view);
+    cmd('ecg12mark', s.mark);
+  }
   function ekgWrite() {
     var p = { state: prev.snapshot(), seed: Math.floor(Math.random() * 4e9) + 1, at: Date.now(),
-              ov: ekgOv, nm: ekgNm, kr: ekgKr };
+              ov: ekgOv, nm: ekgNm, kr: ekgKr, ms: ekgMs };
+    ekgLast = p;
     EKG12.show(p);
     cmd('ecg12', p);
     log('<b>12-Kanal-EKG</b> geschrieben – ' + Engine.rhythmLabel(state.rhythm) +
@@ -1254,6 +1315,7 @@
     EKG12.hide(); cmd('ecg12close');
     if (ekgNm) ekgName(false, true);
     if (ekgKr) ekgKrit(false, true);
+    if (ekgMs) ekgMess(false, true);
     syncEkgBtn();
   }
   function ekgOverlay(on, quiet) {
@@ -1276,12 +1338,20 @@
     cmd('ecg12kr', ekgKr);
     if (!quiet) log('12-Kanal-EKG: Kriterien ' + (ekgKr ? 'eingeblendet' : 'ausgeblendet'));
   }
+  /* Normkurve und Messungen auf dem Blatt, ohne Kriterienfeld: Das Blatt
+     behaelt sein Format, darum laesst sich das auch im Ausschnitt schalten. */
+  function ekgMess(on, quiet) {
+    ekgMs = on === undefined ? !ekgMs : !!on;
+    EKG12.setMess(ekgMs);
+    cmd('ecg12ms', ekgMs);
+    if (!quiet) log('12-Kanal-EKG: Messungen ' + (ekgMs ? 'eingeblendet' : 'ausgeblendet'));
+  }
   function ekgToggle() { if (EKG12.isOpen()) ekgClose(); else ekgWrite(); }
   function syncEkgBtn() {
     var b = document.getElementById('btnEkg');
     if (b) b.classList.toggle('active', EKG12.isOpen());
   }
-  EKG12.init({ command: function (c) { devCommand(c); } });
+  EKG12.init({ command: function (c, a) { devCommand(c, a); } });
   (function () {
     var b = document.getElementById('btnEkg');
     if (b) b.onclick = ekgToggle;
@@ -1367,6 +1437,9 @@
     b.textContent = on ? 'Standbild beenden' : 'Standbild';
   }
   document.getElementById('btnFreeze').onclick = function () { cmd('freeze'); };
+  /* Kurven loeschen: Aenderungen laufen sonst live in die bestehende Kurve.
+     Wer einen sauberen Neuanfang zeigen will, leert damit den Monitor. */
+  document.getElementById('btnClear').onclick = function () { cmd('clear'); };
 
   /* ---------- Patient ---------- */
   ['pName', 'pAge', 'pBed'].forEach(function (id) {
@@ -1384,7 +1457,7 @@
   /* ---------- Monitorfenster ---------- */
 
   document.getElementById('btnOpen').onclick = function () {
-    monitorWin = window.open('monitor.html?v=202611242213', 'fiticu_monitor',
+    monitorWin = window.open('monitor.html?v=202612010055', 'fiticu_monitor',
       'width=1280,height=760,menubar=no,toolbar=no,location=no');
     if (monitorWin) { setTimeout(send, 600); setTimeout(send, 1600); }
   };
@@ -1393,17 +1466,20 @@
 
   document.addEventListener('keydown', function (e) {
     if (/input|textarea|select/i.test(e.target.tagName)) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;   /* Cmd+A, Cmd+D … gehoeren dem Browser/der App */
     if (e.key >= '1' && e.key <= '9') { applyPreset(PRESETS[parseInt(e.key, 10) - 1]); e.preventDefault(); }
     if (e.key === 'v' || e.key === 'V') setRhythm('vf_grob', 0);
     if (e.key === 'a' || e.key === 'A') setRhythm('asystolie', 0);
     if (e.key === 's' || e.key === 'S') setRhythm('sinus', 75);
     if (e.key === 'p' || e.key === 'P') cmd('freeze');
+    if (e.key === 'l' || e.key === 'L') cmd('clear');
     if (e.key === 'd' || e.key === 'D') shock();
     if (e.key === 'b' || e.key === 'B') takeBga();
     if (e.key === 'e' || e.key === 'E') ekgToggle();
     if ((e.key === 'u' || e.key === 'U') && EKG12.isOpen()) ekgOverlay();
     if ((e.key === 'r' || e.key === 'R') && EKG12.isOpen()) ekgName();
     if ((e.key === 'k' || e.key === 'K') && EKG12.isOpen()) ekgKrit();
+    if ((e.key === 'm' || e.key === 'M') && EKG12.isOpen()) ekgMess();
   });
 
   /* ---------- Vorschaukurve ---------- */

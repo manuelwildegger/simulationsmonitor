@@ -1,5 +1,5 @@
 /* bga.js – Blutgasanalyse: plausible Werte aus der eingestellten Situation
-   ableiten und als Ausdruck im Format des Radiometer ABL800 FLEX darstellen.
+   ableiten und als Ausdruck im Format eines Blutgasanalysators darstellen.
 
    Die Werte sind nicht hinterlegt, sondern gerechnet:
      pCO2  aus der Atemfrequenz (alveoläre Ventilation)
@@ -134,8 +134,8 @@
   function html(d) {
     var p = d.patient || {};
     var o = '';
-    o += '<div class="ttl">RADIOMETER ABL800 FLEX</div>';
-    o += '<div class="meta"><span>ABL825 IZ 2.1</span><span>' + time(d.ts).slice(0, 5) + '</span><span>' + date(d.ts) + '</span></div>';
+    o += '<div class="ttl">BLUTGASANALYSE</div>';
+    o += '<div class="meta"><span>BGA-Gerät 1</span><span>' + time(d.ts).slice(0, 5) + '</span><span>' + date(d.ts) + '</span></div>';
     o += '<div class="meta"><span>PATIENTENBERICHT</span><span>Spritze - S 195 µL</span><span>Probe Nr. ' + d.probeNr + '</span></div>';
     o += '<hr>';
 
